@@ -1,0 +1,149 @@
+# Nopeus Agent v1 managed compose (source: Nopeus-AI/nopeus-agent)
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nopeus_agent}
+      POSTGRES_USER: ${POSTGRES_USER:-nopeus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nopeus} -d ${POSTGRES_DB:-nopeus_agent}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - internal
+
+  sandbox:
+    image: ghcr.io/nopeus-ai/nopeus-agent-sandbox:${NOPEUS_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      PORT: "4001"
+      SANDBOX_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      SANDBOX_WORKSPACES_DIR: /workspaces
+    volumes:
+      - workspaces-data:/workspaces
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4001/v1/sandbox/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - internal
+
+  browser-pool:
+    image: ghcr.io/nopeus-ai/nopeus-agent-browser-pool:${NOPEUS_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      PORT: "4002"
+      BROWSER_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      BROWSER_PROFILES_DIR: /profiles
+    volumes:
+      - browser-profiles:/profiles
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4002/v1/browser/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - internal
+      - egress
+
+  channel-gateway:
+    image: ghcr.io/nopeus-ai/nopeus-agent-channel-gateway:${NOPEUS_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      PORT: "4003"
+      CHANNEL_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      CORE_URL: http://core:4000
+      NOPEUS_AGENT_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-nopeus-wa-verify}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-agent@nopeus.local}
+    ports:
+      - "${NOPEUS_CHANNEL_PORT:-4003}:4003"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4003/v1/channels/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - internal
+      - egress
+
+  core:
+    image: ghcr.io/nopeus-ai/nopeus-agent-core:${NOPEUS_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sandbox:
+        condition: service_healthy
+      browser-pool:
+        condition: service_healthy
+      channel-gateway:
+        condition: service_healthy
+    environment:
+      PORT: "4000"
+      NOPEUS_DATA_DIR: /data
+      DATABASE_URL: postgres://${POSTGRES_USER:-nopeus}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nopeus_agent}
+      NOPEUS_AGENT_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      NOPEUS_VAULT_SECRET: ${NOPEUS_VAULT_SECRET:?Set NOPEUS_VAULT_SECRET}
+      NOPEUS_DEFAULT_PROVIDER: ${NOPEUS_DEFAULT_PROVIDER:-openai-codex}
+      SANDBOX_URL: http://sandbox:4001
+      BROWSER_URL: http://browser-pool:4002
+      CHANNEL_URL: http://channel-gateway:4003
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    ports:
+      - "${NOPEUS_PORT:-4000}:4000"
+    volumes:
+      - core-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/v1/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - internal
+      - egress
+
+volumes:
+  pg-data:
+  core-data:
+  workspaces-data:
+  browser-profiles:
+
+networks:
+  internal:
+    internal: true
+  egress:

@@ -1,5 +1,11 @@
 # Install Nopeus Agent
 
+> **Nopeus Agent v1 (current runtime):** `curl -fsSL https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/v1/install.sh | bash`
+>
+> The v1 installer uses the modular runtime (core, sandbox, browser pool, channel gateway) and its
+> own `nopeus-agent-v1` Compose project. See [`v1/README.md`](v1/README.md). The `0.2.x` installer
+> documentation below remains for existing installations.
+
 Standalone agent service, independent of Nopeus Business.
 
 On an existing Linux x86-64 Docker server (including a Coolify host):
