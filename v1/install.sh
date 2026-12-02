@@ -167,6 +167,16 @@ case "${1:-help}" in
     else
       exec "${compose[@]}" exec -T core "${cli[@]}" "$@"
     fi ;;
+  backup|restore)
+    image="$("${compose[@]}" --profile maintenance config --images backup-worker)"
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+      docker pull "$image"
+    fi
+    helper="$(mktemp)"
+    trap 'rm -f -- "$helper"' EXIT
+    docker run --rm --network none --entrypoint cat "$image" /opt/nopeus-v1-backup.sh >"$helper"
+    NOPEUS_V1_BACKUP_IMAGE="$image" bash "$helper" "$@" --compose "$install_dir/compose.yaml" --env-file "$install_dir/.env" --project "$project"
+    ;;
   start) exec "${compose[@]}" up -d --wait --wait-timeout 300 --no-build ;;
   stop) exec "${compose[@]}" stop ;;
   restart) exec "${compose[@]}" restart core ;;
@@ -179,7 +189,7 @@ case "${1:-help}" in
     fi
     exec "${compose[@]}" down ;;
   *)
-    printf 'Commands: login, logout, chat, run, status, workspaces, inbox, sessions, schedules, triggers, mcp, connectors, credentials, channels, memory, skills, checkpoints, start, stop, restart, logs, update, uninstall [--purge]\n' >&2
+    printf 'Commands: login, logout, chat, run, status, workspaces, inbox, sessions, schedules, triggers, mcp, connectors, credentials, channels, memory, skills, checkpoints, backup, restore, start, stop, restart, logs, update, uninstall [--purge]\n' >&2
     exit 1 ;;
 esac
 LAUNCHER

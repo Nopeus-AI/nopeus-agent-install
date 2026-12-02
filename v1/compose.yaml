@@ -201,6 +201,11 @@ services:
       - internal
       - egress
 
+  backup-worker:
+    profiles: [maintenance]
+    image: ghcr.io/nopeus-ai/nopeus-agent-backup:${NOPEUS_IMAGE_TAG:-latest}
+    network_mode: none
+
 volumes:
   pg-data:
   channel-data:

@@ -15,6 +15,8 @@ nopeus-agent login     # ChatGPT Plus/Pro device-code sign-in; no API key
 nopeus-agent chat      # interactive conversation
 nopeus-agent status    # health, database mode, providers, services
 nopeus-agent logs
+nopeus-agent backup /path/to/agent.nopeus
+nopeus-agent restore /path/to/agent.nopeus
 nopeus-agent update
 nopeus-agent uninstall [--purge]
 ```
@@ -28,7 +30,7 @@ nopeus-agent uninstall [--purge]
 - `postgres` — durable store
 
 Named volumes: `pg-data`, `core-data` (ChatGPT OAuth tokens live here), `workspaces-data`,
-`browser-profiles`.
+`browser-profiles`, and `channel-data`.
 
 ## Requirements
 
@@ -61,3 +63,13 @@ To enable the desktop, add `COMPOSE_PROFILES=desktop`, `DESKTOP_URL=http://deskt
 `DESKTOP_WORKSPACE` with the workspace slug, and a separate random `DESKTOP_TOKEN` of at least
 24 characters to the install's private `.env` file. Run `nopeus-agent update` to pull the desktop
 image and start the profile. The Core tool `computer_use` is available in the selected workspace.
+
+## Backup and restore
+
+Run `nopeus-agent backup ARCHIVE` to capture a verified PostgreSQL dump and every persistent
+v1 data volume in an encrypted archive. The command briefly stops the stack and captures the
+private Compose environment, which contains the keys needed for recovery.
+
+Run `nopeus-agent restore ARCHIVE` to replace the data and environment for the same Compose
+project. Use the original PostgreSQL major version, and retain the passphrase separately.
+For unattended runs, provide a private `--passphrase-file` and pass `--yes` for restore.
