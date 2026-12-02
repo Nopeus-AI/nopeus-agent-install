@@ -109,6 +109,9 @@ services:
       MEDIA_STT_MODEL: ${MEDIA_STT_MODEL:-gpt-transcribe}
       MEDIA_TTS_MODEL: ${MEDIA_TTS_MODEL:-}
       MEDIA_IMAGE_MODEL: ${MEDIA_IMAGE_MODEL:-gpt-image-2.5-flare}
+      MEDIA_RUNWAY_API_KEY: ${MEDIA_RUNWAY_API_KEY:-}
+      MEDIA_RUNWAY_BASE_URL: ${MEDIA_RUNWAY_BASE_URL:-https://api.dev.runwayml.com/v1}
+      MEDIA_VIDEO_MODEL: ${MEDIA_VIDEO_MODEL:-seedance2_5}
     security_opt:
       - no-new-privileges:true
     cap_drop:
