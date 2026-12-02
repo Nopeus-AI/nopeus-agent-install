@@ -134,12 +134,13 @@ Could not pull the Nopeus Agent v1 images from GHCR.
 
 The packages are private right now. Do one of these once, then rerun the installer:
 
-  1. Make these four GHCR packages public in GitHub:
+  1. Make these GHCR packages public in GitHub:
      GitHub -> your profile/org -> Packages -> (package) -> Settings -> Change visibility
        nopeus-agent-core
        nopeus-agent-sandbox
        nopeus-agent-browser-pool
        nopeus-agent-channel-gateway
+       nopeus-agent-media
 
   2. Or authenticate Docker with a GitHub token that can read packages:
        echo "$GHCR_TOKEN" | docker login ghcr.io -u YOUR_GITHUB_USER --password-stdin
