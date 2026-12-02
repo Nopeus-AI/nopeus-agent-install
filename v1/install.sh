@@ -15,12 +15,12 @@ case "${1:-}" in
     cat <<'HELP'
 Usage: curl -fsSL https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/v1/install.sh | bash
 
-Installs the Nopeus Agent v1 stack (core, sandbox, browser pool, channel gateway,
+Installs the Nopeus v1 stack (core, sandbox, browser pool, channel gateway,
 PostgreSQL) with published container images. Afterwards:
 
-  nopeus-agent login    connect a ChatGPT Plus/Pro subscription (no API key)
-  nopeus-agent chat     start a conversation
-  nopeus-agent status   show server health
+  nopeus              open the interactive Nopeus workspace
+  nopeus login        connect a ChatGPT Plus/Pro subscription (no API key)
+  nopeus status       show server health
 
 Options:
   --force   replace a launcher left by the legacy 0.2.x install
@@ -60,23 +60,37 @@ elif [[ -w /usr/local/bin ]]; then bin_dir=/usr/local/bin;
 else bin_dir="$HOME/.local/bin"; fi
 mkdir -p -- "$install_dir" "$bin_dir"
 
-launcher="$bin_dir/nopeus-agent"
+launcher="$bin_dir/nopeus"
+alias_launcher="$bin_dir/nopeus-agent"
 legacy=false
-if [[ -e "$launcher" || -L "$launcher" ]]; then
-  [[ -f "$launcher" && ! -L "$launcher" ]] || die "Refusing to replace non-file command: $launcher"
-  header="$(head -n 3 -- "$launcher" || true)"
-  if grep -Fq '# Nopeus Agent v1 managed launcher' <<<"$header"; then
-    :
+check_managed_launcher() {
+  local target="$1" allow_self_link="${2:-false}"
+  [[ -e "$target" || -L "$target" ]] || return 0
+  if [[ -L "$target" ]]; then
+    local link_dest
+    link_dest="$(readlink -- "$target" || true)"
+    if [[ "$allow_self_link" == true && ( "$link_dest" == nopeus || "$link_dest" == "$launcher" ) ]]; then
+      return 0
+    fi
+    die "Refusing to replace non-file command: $target"
+  fi
+  [[ -f "$target" ]] || die "Refusing to replace non-file command: $target"
+  local header
+  header="$(head -n 3 -- "$target" || true)"
+  if grep -Fq '# Nopeus v1 managed launcher' <<<"$header" || grep -Fq '# Nopeus Agent v1 managed launcher' <<<"$header"; then
+    return 0
   elif grep -Fq '# Nopeus Agent managed launcher' <<<"$header"; then
     legacy=true
     if [[ "$force" != true ]]; then
-      die "The legacy Nopeus Agent 0.2.x launcher already exists at $launcher.
-Remove it with 'nopeus-agent uninstall', install v1 with '--force', or choose NOPEUS_BIN_DIR."
+      die "The legacy Nopeus Agent 0.2.x launcher already exists at $target.
+Remove it with 'nopeus uninstall', install v1 with '--force', or choose NOPEUS_BIN_DIR."
     fi
   else
-    die "Refusing to replace unrelated command: $launcher"
+    die "Refusing to replace unrelated command: $target"
   fi
-fi
+}
+check_managed_launcher "$launcher" false
+check_managed_launcher "$alias_launcher" true
 
 random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
@@ -151,22 +165,27 @@ fi
 printf 'Starting Nopeus Agent v1...\n'
 "${compose[@]}" up -d --wait --wait-timeout 300 --no-build
 
-launcher_tmp="$(mktemp "$bin_dir/.nopeus-agent.XXXXXX")"
+launcher_tmp="$(mktemp "$bin_dir/.nopeus.XXXXXX")"
 trap 'rm -f -- "${launcher_tmp:-}"' EXIT
 {
-  printf '#!/usr/bin/env bash\n# Nopeus Agent v1 managed launcher\nset -euo pipefail\n'
+  printf '#!/usr/bin/env bash\n# Nopeus v1 managed launcher\nset -euo pipefail\n'
   printf 'install_dir=%q\n' "$install_dir"
   printf 'project=%q\n' "$project"
   cat <<'LAUNCHER'
 compose=(docker compose --env-file "$install_dir/.env" -p "$project" -f "$install_dir/compose.yaml")
 cli=(node packages/cli/bin/nopeus-agent.js)
-case "${1:-help}" in
+run_core() {
+  if [[ -t 0 && -t 1 ]]; then
+    exec "${compose[@]}" exec -e "TERM=${TERM:-xterm-256color}" -e "COLORTERM=${COLORTERM:-truecolor}" core "${cli[@]}" "$@"
+  else
+    exec "${compose[@]}" exec -T core "${cli[@]}" "$@"
+  fi
+}
+case "${1:-}" in
+  ""|-*)
+    run_core "$@" ;;
   login|logout|chat|tui|run|status|workspaces|inbox|sessions|schedules|triggers|mcp|connectors|credentials|channels|memory|skills|checkpoints|help)
-    if [[ -t 0 && -t 1 ]]; then
-      exec "${compose[@]}" exec -e "TERM=${TERM:-xterm-256color}" -e "COLORTERM=${COLORTERM:-truecolor}" core "${cli[@]}" "$@"
-    else
-      exec "${compose[@]}" exec -T core "${cli[@]}" "$@"
-    fi ;;
+    run_core "$@" ;;
   backup|restore)
     image="$("${compose[@]}" --profile maintenance config --images backup-worker)"
     if ! docker image inspect "$image" >/dev/null 2>&1; then
@@ -189,23 +208,24 @@ case "${1:-help}" in
     fi
     exec "${compose[@]}" down ;;
   *)
-    printf 'Commands: login, logout, chat, tui, run, status, workspaces, inbox, sessions, schedules, triggers, mcp, connectors, credentials, channels, memory, skills, checkpoints, backup, restore, start, stop, restart, logs, update, uninstall [--purge]\n' >&2
+    printf 'Usage: nopeus [command] [options]\nCommands: (none -> open TUI), login, logout, chat, tui, run, status, workspaces, inbox, sessions, schedules, triggers, mcp, connectors, credentials, channels, memory, skills, checkpoints, backup, restore, start, stop, restart, logs, update, uninstall [--purge]\n' >&2
     exit 1 ;;
 esac
 LAUNCHER
 } >"$launcher_tmp"
 chmod 700 "$launcher_tmp"
 mv -- "$launcher_tmp" "$launcher"
+ln -sfn nopeus "$alias_launcher"
 trap - EXIT
 
 [[ "$legacy" == true ]] && printf 'Replaced the legacy 0.2.x launcher; its old stack was not touched.\n'
-printf '\nNopeus Agent v1 is running.\n'
+printf '\nNopeus is running.\n'
 printf '  API:   http://127.0.0.1:%s\n' "${NOPEUS_PORT:-4000}"
 printf '  Token: stored in %s (keep it secret)\n' "$env_file"
 printf '\nNext:\n'
-printf '  nopeus-agent login     connect ChatGPT Plus/Pro (no API key)\n'
-printf '  nopeus-agent chat      start a conversation\n'
-printf '  nopeus-agent status    check health and configured providers\n'
+printf '  nopeus           open the interactive workspace\n'
+printf '  nopeus login     connect ChatGPT Plus/Pro (no API key)\n'
+printf '  nopeus status    check health and configured providers\n'
 if [[ ":$PATH:" != *":$bin_dir:"* ]]; then
   printf '\nAdd the launcher to PATH in this shell:\n  export PATH="%s:$PATH"\n' "$bin_dir"
 fi
