@@ -161,7 +161,7 @@ trap 'rm -f -- "${launcher_tmp:-}"' EXIT
 compose=(docker compose --env-file "$install_dir/.env" -p "$project" -f "$install_dir/compose.yaml")
 cli=(node packages/cli/bin/nopeus-agent.js)
 case "${1:-help}" in
-  login|logout|chat|run|status|workspaces|inbox|help)
+  login|logout|chat|run|status|workspaces|inbox|sessions|schedules|triggers|mcp|connectors|credentials|channels|memory|skills|checkpoints|help)
     if [[ -t 0 && -t 1 ]]; then
       exec "${compose[@]}" exec core "${cli[@]}" "$@"
     else
@@ -179,7 +179,7 @@ case "${1:-help}" in
     fi
     exec "${compose[@]}" down ;;
   *)
-    printf 'Commands: login, logout, chat, run, status, workspaces, inbox, start, stop, restart, logs, update, uninstall [--purge]\n' >&2
+    printf 'Commands: login, logout, chat, run, status, workspaces, inbox, sessions, schedules, triggers, mcp, connectors, credentials, channels, memory, skills, checkpoints, start, stop, restart, logs, update, uninstall [--purge]\n' >&2
     exit 1 ;;
 esac
 LAUNCHER

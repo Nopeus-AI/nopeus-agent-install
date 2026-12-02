@@ -53,3 +53,11 @@ For a source build instead, use `compose.v1.yaml` in the
 
 If the legacy `0.2.x` launcher already owns `nopeus-agent`, pass `--force` to replace it. The old
 stack and its volumes are not touched.
+
+
+## Optional desktop
+
+To enable the desktop, add `COMPOSE_PROFILES=desktop`, `DESKTOP_URL=http://desktop:4005`,
+`DESKTOP_WORKSPACE` with the workspace slug, and a separate random `DESKTOP_TOKEN` of at least
+24 characters to the install's private `.env` file. Run `nopeus-agent update` to pull the desktop
+image and start the profile. The Core tool `computer_use` is available in the selected workspace.

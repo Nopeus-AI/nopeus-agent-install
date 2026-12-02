@@ -128,6 +128,29 @@ services:
       - internal
       - egress
 
+  desktop:
+    profiles: [desktop]
+    image: ghcr.io/nopeus-ai/nopeus-agent-desktop:${NOPEUS_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      DESKTOP_TOKEN: ${DESKTOP_TOKEN:-}
+      DESKTOP_WORKSPACE: ${DESKTOP_WORKSPACE:-default}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4005/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - internal
+
   core:
     image: ghcr.io/nopeus-ai/nopeus-agent-core:${NOPEUS_IMAGE_TAG:-latest}
     restart: unless-stopped
@@ -152,6 +175,9 @@ services:
       NOPEUS_DEFAULT_PROVIDER: ${NOPEUS_DEFAULT_PROVIDER:-openai-codex}
       SANDBOX_URL: http://sandbox:4001
       MEDIA_URL: http://media:4004
+      DESKTOP_URL: ${DESKTOP_URL:-}
+      DESKTOP_TOKEN: ${DESKTOP_TOKEN:-}
+      DESKTOP_WORKSPACE: ${DESKTOP_WORKSPACE:-default}
       BROWSER_URL: http://browser-pool:4002
       CHANNEL_URL: http://channel-gateway:4003
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
