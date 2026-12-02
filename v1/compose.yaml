@@ -73,6 +73,7 @@ services:
       CHANNEL_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
       CORE_URL: http://core:4000
       NOPEUS_AGENT_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      CHANNEL_DATA_DIR: /channel-data
       WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-nopeus-wa-verify}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
@@ -81,6 +82,8 @@ services:
       SMTP_FROM: ${SMTP_FROM:-agent@nopeus.local}
     ports:
       - "${NOPEUS_CHANNEL_PORT:-4003}:4003"
+    volumes:
+      - channel-data:/channel-data
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -174,6 +177,7 @@ services:
 
 volumes:
   pg-data:
+  channel-data:
   core-data:
   workspaces-data:
   browser-profiles:
