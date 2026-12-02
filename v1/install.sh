@@ -117,7 +117,9 @@ mv -- "$tmp_compose" "$compose_file"
 
 # Keep the installer next to the stack so `nopeus-agent update` works offline.
 if [[ -n "$script_dir" && -f "$script_dir/install.sh" ]]; then
-  cp -- "$script_dir/install.sh" "$install_dir/install.sh"
+  if ! [[ "$script_dir/install.sh" -ef "$install_dir/install.sh" ]]; then
+    cp -- "$script_dir/install.sh" "$install_dir/install.sh"
+  fi
 else
   curl --fail --silent --show-error --location --retry 3 "$INSTALLER_URL" -o "$install_dir/install.sh" </dev/null || true
 fi
