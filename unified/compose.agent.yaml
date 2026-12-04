@@ -1,0 +1,240 @@
+# Nopeus unified managed compose: Agent v1
+# Digest-pinned by unified/install.sh. Do not add host ports: only the Business
+# dashboard is reachable from the host, and then only on loopback by default.
+services:
+  postgres:
+    image: ${NOPEUS_IMAGE_POSTGRES:-postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nopeus_agent}
+      POSTGRES_USER: ${POSTGRES_USER:-nopeus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - pg-data:/var/lib/postgresql
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nopeus} -d ${POSTGRES_DB:-nopeus_agent}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - internal
+
+  sandbox:
+    image: ${NOPEUS_IMAGE_SANDBOX:-ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:38606910d2769bbe0824355e7bf613a30f036752c7e530a765d5496f23d7d2a1}
+    restart: unless-stopped
+    init: true
+    environment:
+      PORT: "4001"
+      SANDBOX_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      SANDBOX_WORKSPACES_DIR: /workspaces
+    volumes:
+      - workspaces-data:/workspaces
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4001/v1/sandbox/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - internal
+      - egress
+
+  browser-pool:
+    image: ${NOPEUS_IMAGE_BROWSER_POOL:-ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:d70e53f76449ad13111425a7408b4d537c799b5b3304b5b592bf2d6236365977}
+    restart: unless-stopped
+    init: true
+    environment:
+      PORT: "4002"
+      BROWSER_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      BROWSER_PROFILES_DIR: /profiles
+    volumes:
+      - browser-profiles:/profiles
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4002/v1/browser/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - internal
+      - egress
+
+  channel-gateway:
+    image: ${NOPEUS_IMAGE_CHANNEL_GATEWAY:-ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:691d023de54da0c28b9f57dac35b16e597575d014576b562ff9bdac91db8d17e}
+    restart: unless-stopped
+    init: true
+    environment:
+      PORT: "4003"
+      CHANNEL_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      CORE_URL: http://core:4000
+      NOPEUS_AGENT_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      CHANNEL_DATA_DIR: /channel-data
+      # When the Business dashboard is installed, channel actions are checked
+      # against Business identities. Both services share the Agent internal network.
+      CHANNEL_AUTH_TOKEN: ${CHANNEL_AUTH_TOKEN:-}
+      CHANNEL_AUTH_URL: ${CHANNEL_AUTH_URL:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-nopeus-wa-verify}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-agent@nopeus.local}
+    volumes:
+      - channel-data:/channel-data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4003/v1/channels/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - internal
+      - egress
+
+  media:
+    image: ${NOPEUS_IMAGE_MEDIA:-ghcr.io/nopeus-ai/nopeus-agent-media@sha256:902626e21008062d6cdee29017614e3714e1659dd8282222a08acaf8781d6af0}
+    restart: unless-stopped
+    init: true
+    environment:
+      PORT: "4004"
+      MEDIA_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      SANDBOX_URL: http://sandbox:4001
+      SANDBOX_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      MEDIA_OPENAI_API_KEY: ${MEDIA_OPENAI_API_KEY:-}
+      MEDIA_OPENAI_BASE_URL: ${MEDIA_OPENAI_BASE_URL:-https://api.openai.com/v1}
+      MEDIA_STT_MODEL: ${MEDIA_STT_MODEL:-gpt-transcribe}
+      MEDIA_WHISPER_MODEL: ${MEDIA_WHISPER_MODEL:-base}
+      MEDIA_TTS_MODEL: ${MEDIA_TTS_MODEL:-}
+      MEDIA_IMAGE_MODEL: ${MEDIA_IMAGE_MODEL:-gpt-image-2.5-flare}
+      MEDIA_RUNWAY_API_KEY: ${MEDIA_RUNWAY_API_KEY:-}
+      MEDIA_RUNWAY_BASE_URL: ${MEDIA_RUNWAY_BASE_URL:-https://api.dev.runwayml.com/v1}
+      MEDIA_VIDEO_MODEL: ${MEDIA_VIDEO_MODEL:-seedance2_5}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4004/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - internal
+      - egress
+
+  desktop:
+    profiles: [desktop]
+    image: ${NOPEUS_IMAGE_DESKTOP:-ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d2d626c8508e4e130dd2609589ba0fea63e18ff3056b462baf98562be441a043}
+    restart: unless-stopped
+    init: true
+    environment:
+      DESKTOP_TOKEN: ${DESKTOP_TOKEN:-}
+      DESKTOP_WORKSPACE: ${DESKTOP_WORKSPACE:-default}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4005/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - internal
+
+  core:
+    image: ${NOPEUS_IMAGE_CORE:-ghcr.io/nopeus-ai/nopeus-agent-core@sha256:abd190961ce895c575a2597e901710b55d901b000e92a474ffa1b966327e5201}
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sandbox:
+        condition: service_healthy
+      browser-pool:
+        condition: service_healthy
+      channel-gateway:
+        condition: service_healthy
+      media:
+        condition: service_healthy
+    environment:
+      PORT: "4000"
+      NOPEUS_DATA_DIR: /data
+      DATABASE_URL: postgres://${POSTGRES_USER:-nopeus}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nopeus_agent}
+      NOPEUS_AGENT_TOKEN: ${NOPEUS_AGENT_TOKEN:?Set NOPEUS_AGENT_TOKEN}
+      NOPEUS_VAULT_SECRET: ${NOPEUS_VAULT_SECRET:?Set NOPEUS_VAULT_SECRET}
+      NOPEUS_DEFAULT_PROVIDER: ${NOPEUS_DEFAULT_PROVIDER:-openai-codex}
+      NOPEUS_DEFAULT_MODEL: ${NOPEUS_DEFAULT_MODEL:-gpt-6-luna}
+      NOPEUS_SEARCH_PROVIDER: ${NOPEUS_SEARCH_PROVIDER:-auto}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      EXA_MCP_URL: ${EXA_MCP_URL:-}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+      FIRECRAWL_API_URL: ${FIRECRAWL_API_URL:-}
+      SEARXNG_URL: ${SEARXNG_URL:-}
+      GOOGLE_SEARCH_API_KEY: ${GOOGLE_SEARCH_API_KEY:-}
+      GOOGLE_SEARCH_CSE_ID: ${GOOGLE_SEARCH_CSE_ID:-}
+      NOPEUS_DISABLE_EXA_FREE: ${NOPEUS_DISABLE_EXA_FREE:-}
+      NOPEUS_DISABLE_JINA: ${NOPEUS_DISABLE_JINA:-}
+      SANDBOX_URL: http://sandbox:4001
+      MEDIA_URL: http://media:4004
+      DESKTOP_URL: ${DESKTOP_URL:-}
+      DESKTOP_TOKEN: ${DESKTOP_TOKEN:-}
+      DESKTOP_WORKSPACE: ${DESKTOP_WORKSPACE:-default}
+      BROWSER_URL: http://browser-pool:4002
+      CHANNEL_URL: http://channel-gateway:4003
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - core-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/v1/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 10
+    networks:
+      - internal
+      - egress
+
+  backup-worker:
+    profiles: [maintenance]
+    image: ${NOPEUS_IMAGE_BACKUP:-ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:97bf143313135473175d3c215c9336d67373ef69d561fb9a23bac37777e9e421}
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  pg-data:
+  channel-data:
+  core-data:
+  workspaces-data:
+  browser-profiles:
+
+networks:
+  internal:
+    internal: true
+  egress:

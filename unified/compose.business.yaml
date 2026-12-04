@@ -1,0 +1,66 @@
+# Nopeus unified managed compose: Business dashboard
+# The dashboard joins the Agent internal network for Core access and its own
+# non-internal network for OAuth, Nightmail, provider and package egress.
+# The only host port is the dashboard, bound to 127.0.0.1 by default.
+services:
+  dashboard:
+    image: ${NOPEUS_IMAGE_DASHBOARD:-ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9480a234cd25c1801cbefa44e2d9547a5647311d4770cd23b5274ee53cb14c5f}
+    restart: unless-stopped
+    init: true
+    command: ["sh", "/app/business/core-entrypoint.sh"]
+    environment:
+      BUSINESS_HOST: 0.0.0.0
+      BUSINESS_PORT: "8080"
+      BUSINESS_DATA_DIR: /var/lib/nopeus-business
+      BUSINESS_PROFILES_FILE: /var/lib/nopeus-business/profiles.json
+      BUSINESS_ENROLLMENT_FILE: /var/lib/nopeus-business/enrollment.key
+      BUSINESS_AGENT_URL: ${BUSINESS_AGENT_URL:-http://core:4000}
+      BUSINESS_AGENT_TOKEN: ${BUSINESS_AGENT_TOKEN:?Set BUSINESS_AGENT_TOKEN}
+      BUSINESS_PUBLIC_URL: ${BUSINESS_PUBLIC_URL:-}
+      BUSINESS_CHANNEL_AUTH_TOKEN: ${BUSINESS_CHANNEL_AUTH_TOKEN:-}
+      BUSINESS_UPDATER_URL: ${BUSINESS_UPDATER_URL:-}
+      BUSINESS_UPDATER_TOKEN: ${BUSINESS_UPDATER_TOKEN:-}
+      NIGHTMAIL_API_KEY: ${NIGHTMAIL_API_KEY:-}
+      NIGHTMAIL_API_KEY_FILE: ${NIGHTMAIL_API_KEY_FILE:-}
+      NIGHTMAIL_FROM: "${NIGHTMAIL_FROM:-Nopeus Business <no-reply@nopeus.xyz>}"
+      NIGHTMAIL_BASE_URL: ${NIGHTMAIL_BASE_URL:-https://nightmail.dev}
+      BUSINESS_DEMO_MODE: "0"
+      BUSINESS_COOKIE_SECURE: ${BUSINESS_COOKIE_SECURE:-1}
+      BUSINESS_TELEMETRY_ENABLED: "0"
+    ports:
+      - "${BUSINESS_BIND_ADDRESS:-127.0.0.1}:${BUSINESS_BIND_PORT:-8080}:8080"
+    extra_hosts:
+      # The installer replaces host-gateway with the exact local bridge gateway
+      # that the host updater binds to, so the dashboard reaches the updater
+      # without exposing it on a public interface.
+      - "host.docker.internal:${NOPEUS_UPDATER_HOST:-host-gateway}"
+    volumes:
+      - dashboard-data:/var/lib/nopeus-business
+    networks:
+      - agent-internal
+      - egress
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+volumes:
+  dashboard-data:
+
+networks:
+  # Existing network created by the Agent Compose project. The dashboard must
+  # join it to resolve and authenticate to http://core:4000.
+  agent-internal:
+    external: true
+    name: ${NOPEUS_AGENT_NETWORK:?Set NOPEUS_AGENT_NETWORK}
+  # Non-internal network so the dashboard can reach OAuth providers, Nightmail,
+  # model providers, and the host updater. It is also the network that carries
+  # the loopback-published dashboard port.
+  egress:
+    driver: bridge

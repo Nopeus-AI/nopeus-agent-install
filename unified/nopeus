@@ -1,0 +1,1713 @@
+#!/usr/bin/env python3
+# Nopeus unified managed launcher
+"""Lifecycle command for the unified Agent Core + Business dashboard stack.
+
+Installed by unified/install.sh. The command only operates on the projects,
+files, volumes and images recorded in <install-root>/installation.json. It does
+not accept arbitrary Compose files, service names, images or paths for update
+operations.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime as _dt
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+INSTALLER_VERSION = "1.0.0"
+AGENT_API = "v1"
+SCHEMA_VERSION = 1
+DEFAULT_MANIFEST_URL = (
+    "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/"
+    "unified/release-manifest.json"
+)
+RELEASE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+VOLUME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+JOB_RE = re.compile(r"^upd_[A-Za-z0-9_-]{8,80}$")
+DIGEST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[0-9a-f]{64}$")
+SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:[-+][A-Za-z0-9.-]+)?$")
+
+IMAGE_ENV = {
+    "dashboard": "NOPEUS_IMAGE_DASHBOARD",
+    "agent_core": "NOPEUS_IMAGE_CORE",
+    "agent_sandbox": "NOPEUS_IMAGE_SANDBOX",
+    "agent_browser_pool": "NOPEUS_IMAGE_BROWSER_POOL",
+    "agent_channel_gateway": "NOPEUS_IMAGE_CHANNEL_GATEWAY",
+    "agent_media": "NOPEUS_IMAGE_MEDIA",
+    "agent_desktop": "NOPEUS_IMAGE_DESKTOP",
+    "agent_backup": "NOPEUS_IMAGE_BACKUP",
+}
+REQUIRED_IMAGE_KEYS = (
+    "dashboard",
+    "agent_core",
+    "agent_sandbox",
+    "agent_browser_pool",
+    "agent_channel_gateway",
+    "agent_media",
+)
+REQUIRED_AGENT_SERVICES = (
+    "postgres",
+    "sandbox",
+    "browser-pool",
+    "channel-gateway",
+    "media",
+    "core",
+)
+REQUIRED_BUSINESS_SERVICES = ("dashboard",)
+SECRET_FILES = (
+    "agent-token",
+    "vault-secret",
+    "postgres-password",
+    "dashboard-setup-code",
+    "updater-token",
+    "channel-auth-token",
+)
+PURGE_PHRASE = "DELETE NOPEUS"
+UNINSTALL_PHRASE = "uninstall nopeus"
+
+
+class NopeusError(Exception):
+    def __init__(self, message: str, code: int = 1):
+        super().__init__(message)
+        self.code = code
+
+
+class UsageError(NopeusError):
+    def __init__(self, message: str):
+        super().__init__(message, 2)
+
+
+STATE = {"json": False, "quiet": False}
+
+
+def log(message: str = "") -> None:
+    if not STATE["json"] and not STATE["quiet"]:
+        print(message)
+
+
+def warn(message: str) -> None:
+    print(message, file=sys.stderr)
+
+
+def step(name: str, state: str, detail: str = "") -> None:
+    # Machine-readable progress is only emitted for --json (the updater). Human
+    # runs get the regular log messages instead of raw markers.
+    if not STATE["json"]:
+        return
+    clean = re.sub(r"[\r\n]+", " ", detail).strip()
+    print(f"NOPEUS_STEP {name} {state} {clean}".rstrip(), file=sys.stderr, flush=True)
+
+
+def utcnow() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def compact_utc() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def semver_tuple(value: str) -> tuple[int, int, int]:
+    match = SEMVER_RE.match(value or "")
+    if not match:
+        raise UsageError(f"Invalid semantic version: {value!r}")
+    return tuple(int(part) for part in match.groups())  # type: ignore[return-value]
+
+
+def validate_digest_ref(value: object, label: str) -> str:
+    if not isinstance(value, str) or not DIGEST_RE.fullmatch(value):
+        raise UsageError(
+            f"{label} must be a Docker image pinned by sha256 digest "
+            "(example: ghcr.io/org/image@sha256:<64 hex characters>)"
+        )
+    return value
+
+
+def resolve_root(value: str | None) -> Path:
+    candidate = value or os.environ.get("NOPEUS_INSTALL_ROOT")
+    if candidate:
+        path = Path(candidate).expanduser()
+        if not path.is_absolute():
+            path = Path.cwd() / path
+        return path.resolve()
+    here = Path(__file__).resolve().parent
+    if (here / "installation.json").is_file():
+        return here
+    return Path("/opt/nopeus")
+
+
+def read_json(path: Path) -> dict:
+    try:
+        if path.is_symlink() or not path.is_file():
+            raise NopeusError(f"Expected a regular file: {path}")
+        with path.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except NopeusError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise NopeusError(f"Could not read {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise NopeusError(f"Expected a JSON object in {path}")
+    return data
+
+
+def atomic_write(path: Path, contents: str, mode: int = 0o600) -> None:
+    if path.is_symlink():
+        raise NopeusError(f"Refusing to replace symlink: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        os.fchmod(descriptor, mode)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(contents)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+
+
+def save_json(path: Path, data: dict, mode: int = 0o600) -> None:
+    atomic_write(path, json.dumps(data, indent=2, sort_keys=True) + "\n", mode)
+
+
+def load_installation(root: Path) -> dict:
+    manifest_path = root / "installation.json"
+    data = read_json(manifest_path)
+    if data.get("schema_version") != SCHEMA_VERSION:
+        raise NopeusError(f"Unsupported installation manifest schema in {manifest_path}")
+    if not PROJECT_RE.fullmatch(str(data.get("agent_project", ""))):
+        raise NopeusError("Installation manifest has an invalid Agent project name")
+    if not PROJECT_RE.fullmatch(str(data.get("business_project", ""))):
+        raise NopeusError("Installation manifest has an invalid Business project name")
+    recorded_root = data.get("install_root")
+    if not isinstance(recorded_root, str) or Path(recorded_root).resolve() != root.resolve():
+        raise NopeusError(
+            f"Installation manifest belongs to {recorded_root!r}, not {str(root)!r}. "
+            "Refusing to operate on mismatched resources."
+        )
+    for key in ("agent", "business"):
+        layer = data.get(key)
+        if not isinstance(layer, dict):
+            raise NopeusError(f"Installation manifest is missing the {key} section")
+        for field in ("compose", "env", "project"):
+            if not isinstance(layer.get(field), str) or not layer[field]:
+                raise NopeusError(f"Installation manifest is missing {key}.{field}")
+    images = data.get("images")
+    if not isinstance(images, dict):
+        raise NopeusError("Installation manifest is missing images")
+    for key in REQUIRED_IMAGE_KEYS:
+        validate_digest_ref(images.get(key), f"installation image {key}")
+    return data
+
+
+def save_installation(root: Path, data: dict) -> None:
+    data["updated_at"] = utcnow()
+    save_json(root / "installation.json", data)
+
+
+def write_env_merge(path: Path, updates: dict[str, str]) -> None:
+    for key, value in updates.items():
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            raise UsageError(f"Invalid environment key: {key!r}")
+        if "\n" in value or "\r" in value or "\x00" in value:
+            raise UsageError(f"Environment value for {key} contains a newline or NUL")
+    if path.is_symlink():
+        raise NopeusError(f"Refusing to replace symlink: {path}")
+    lines: list[str] = []
+    seen: set[str] = set()
+    if path.exists():
+        if not path.is_file():
+            raise NopeusError(f"Expected a regular environment file: {path}")
+        lines = path.read_text(encoding="utf-8").splitlines()
+    output: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        key = ""
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            key = stripped.split("=", 1)[0].strip()
+            if key.startswith("export "):
+                key = key[7:].strip()
+        if key in updates:
+            output.append(f"{key}={updates[key]}")
+            seen.add(key)
+        else:
+            output.append(line)
+    for key, value in updates.items():
+        if key not in seen:
+            output.append(f"{key}={value}")
+    atomic_write(path, "\n".join(output).rstrip("\n") + "\n", 0o600)
+
+
+@contextlib.contextmanager
+def installation_lock(root: Path):
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock_path = root / ".nopeus.lock"
+    if lock_path.is_symlink():
+        raise NopeusError(f"Refusing symlinked lock file: {lock_path}")
+    handle = lock_path.open("a+", encoding="utf-8")
+    try:
+        os.fchmod(handle.fileno(), 0o600)
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise NopeusError(
+                "Another Nopeus update, backup or uninstall is already running."
+            ) from exc
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        handle.close()
+
+
+def run(
+    argv: list[str],
+    *,
+    timeout: int = 300,
+    check: bool = False,
+    stdin=None,
+    stdout=None,
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess:
+    try:
+        result = subprocess.run(
+            argv,
+            text=True,
+            stdin=stdin,
+            stdout=subprocess.PIPE if stdout is None else stdout,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            cwd=str(cwd) if cwd else None,
+        )
+    except FileNotFoundError as exc:
+        raise NopeusError(f"Required command not found: {argv[0]}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise NopeusError(f"Command timed out after {timeout}s: {argv[0]}") from exc
+    if check and result.returncode != 0:
+        detail = (result.stderr or "").strip() or f"exit status {result.returncode}"
+        raise NopeusError(f"{' '.join(argv[:4])} failed: {detail}")
+    return result
+
+
+def compose_command(inst: dict, layer: str, *args: str) -> list[str]:
+    section = inst[layer]
+    return [
+        "docker",
+        "compose",
+        "--env-file",
+        section["env"],
+        "-p",
+        section["project"],
+        "-f",
+        section["compose"],
+        *args,
+    ]
+
+
+def compose_files_exist(inst: dict, layer: str) -> bool:
+    section = inst[layer]
+    return Path(section["compose"]).is_file() and Path(section["env"]).is_file()
+
+
+def compose_ps(inst: dict, layer: str, *, all_containers: bool = True) -> list[dict]:
+    if not compose_files_exist(inst, layer):
+        return []
+    args = ["ps", "--format", "json"]
+    if all_containers:
+        args.insert(1, "--all")
+    result = run(compose_command(inst, layer, *args), timeout=60)
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip()
+        raise NopeusError(f"Could not read {layer} service status: {detail}")
+    text = (result.stdout or "").strip()
+    if not text:
+        return []
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, list):
+            return [item for item in parsed if isinstance(item, dict)]
+        if isinstance(parsed, dict):
+            return [parsed]
+    except ValueError:
+        pass
+    rows: list[dict] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            rows.append(item)
+    return rows
+
+
+def normalize_ps(row: dict) -> dict:
+    health = row.get("Health") or row.get("health") or ""
+    state = row.get("State") or row.get("state") or ""
+    if isinstance(health, str) and health.lower() in ("", "none"):
+        health = "none"
+    return {
+        "id": row.get("ID") or row.get("Id") or row.get("id") or "",
+        "name": row.get("Name") or row.get("name") or "",
+        "service": row.get("Service") or row.get("service") or "",
+        "state": str(state).lower(),
+        "health": str(health).lower(),
+        "image": row.get("Image") or row.get("image") or "",
+    }
+
+
+def inspect_health(container_id: str) -> tuple[str, str]:
+    if not container_id:
+        return "", ""
+    result = run(
+        [
+            "docker",
+            "inspect",
+            "--format",
+            "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+            container_id,
+        ],
+        timeout=30,
+    )
+    if result.returncode != 0:
+        return "", ""
+    parts = (result.stdout or "").strip().split("|", 1)
+    if len(parts) != 2:
+        return "", ""
+    return parts[0].lower(), parts[1].lower()
+
+
+def image_short(ref: str) -> str:
+    digest = ref.rsplit("@", 1)[-1] if "@" in ref else ref
+    if digest.startswith("sha256:"):
+        digest = digest[7:]
+    return digest[:12]
+
+
+def newest_backup(root: Path) -> str | None:
+    candidates = []
+    backup_dir = root / "backups"
+    if backup_dir.is_dir():
+        for child in backup_dir.iterdir():
+            if child.is_dir() and (child / "backup.json").is_file():
+                candidates.append(child)
+    if not candidates:
+        return None
+    newest = max(candidates, key=lambda item: item.stat().st_mtime)
+    try:
+        data = read_json(newest / "backup.json")
+        return str(data.get("created_at") or utcnow())
+    except NopeusError:
+        return _dt.datetime.fromtimestamp(
+            newest.stat().st_mtime, _dt.timezone.utc
+        ).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def last_check(root: Path) -> str | None:
+    path = root / "updater" / "last-check.json"
+    try:
+        data = read_json(path)
+    except NopeusError:
+        return None
+    return data.get("checked_at") if isinstance(data.get("checked_at"), str) else None
+
+
+def collect_status(root: Path, inst: dict) -> dict:
+    failures: list[str] = []
+    rows: dict[tuple[str, str], dict] = {}
+    for layer in ("agent", "business"):
+        try:
+            for row in compose_ps(inst, layer):
+                item = normalize_ps(row)
+                if not item["service"]:
+                    continue
+                if not item["state"] or (not item["health"] or item["health"] == "none"):
+                    state, health = inspect_health(item["id"])
+                    if state:
+                        item["state"] = state
+                    if health:
+                        item["health"] = health
+                rows[(layer, item["service"])] = item
+        except NopeusError as exc:
+            failures.append(str(exc))
+    required = [("agent", name) for name in REQUIRED_AGENT_SERVICES] + [
+        ("business", name) for name in REQUIRED_BUSINESS_SERVICES
+    ]
+    services: list[dict] = []
+    ok = not failures
+    for layer, service in required:
+        item = rows.get((layer, service))
+        entry = {
+            "project": inst[layer]["project"],
+            "layer": layer,
+            "service": service,
+            "state": item["state"] if item else "absent",
+            "health": item["health"] if item else "absent",
+            "image": item["image"] if item else "",
+        }
+        if item:
+            healthy = item["state"] == "running" and item["health"] in ("healthy", "none")
+        else:
+            healthy = False
+        entry["ok"] = healthy
+        if not healthy:
+            ok = False
+        services.append(entry)
+    images = dict(inst.get("images", {}))
+    tags = inst.get("tags", {}) if isinstance(inst.get("tags"), dict) else {}
+    versions = {
+        key: (str(tags.get(key)) if tags.get(key) else f"sha256:{image_short(ref)}")
+        for key, ref in images.items()
+    }
+    for key, ref in images.items():
+        try:
+            validate_digest_ref(ref, f"image {key}")
+        except UsageError as exc:
+            failures.append(str(exc))
+            ok = False
+    database = next((item for item in services if item["service"] == "postgres"), None)
+    connectors = [
+        next((item for item in services if item["service"] == "channel-gateway"), None),
+        next((item for item in services if item["service"] == "media"), None),
+    ]
+    return {
+        "ok": ok,
+        "node": socket.gethostname(),
+        "release": inst.get("release"),
+        "install_root": str(root),
+        "dashboard_url": inst.get("dashboard", {}).get("url"),
+        "images": images,
+        "versions": versions,
+        "services": services,
+        "database": database,
+        "connectors": [item for item in connectors if item],
+        "last_backup": newest_backup(root) or inst.get("last_backup"),
+        "last_check": last_check(root),
+        "checked_at": utcnow(),
+        "errors": failures,
+    }
+
+
+def print_status(status: dict) -> None:
+    state = "healthy" if status["ok"] else "DEGRADED"
+    print(f"Nopeus {status.get('release') or 'unknown'}  {state}")
+    print(f"Install root: {status['install_root']}")
+    if status.get("dashboard_url"):
+        print(f"Dashboard:    {status['dashboard_url']}")
+    print()
+    print(f"{'LAYER':8} {'SERVICE':16} {'STATE':10} {'HEALTH':10} IMAGE")
+    for item in status["services"]:
+        print(
+            f"{item['layer']:8} {item['service']:16} {item['state']:10} "
+            f"{item['health']:10} {image_short(item['image']) if item['image'] else '-'}"
+        )
+    print()
+    if status.get("last_backup"):
+        print(f"Last backup: {status['last_backup']}")
+    else:
+        print("Last backup: none")
+    if status.get("last_check"):
+        print(f"Last update check: {status['last_check']}")
+    if status.get("errors"):
+        print()
+        for error in status["errors"]:
+            print(f"Error: {error}", file=sys.stderr)
+    print()
+    print(
+        "Connectors: host channel-gateway and media service health only. "
+        "Per-employee app connections are checked in the dashboard."
+    )
+
+
+def manifest_source(value: str | None, inst: dict | None) -> str:
+    if value:
+        return value
+    if os.environ.get("NOPEUS_RELEASE_MANIFEST_FILE"):
+        return os.environ["NOPEUS_RELEASE_MANIFEST_FILE"]
+    if os.environ.get("NOPEUS_RELEASE_MANIFEST_URL"):
+        return os.environ["NOPEUS_RELEASE_MANIFEST_URL"]
+    if inst and isinstance(inst.get("release_manifest_url"), str) and inst["release_manifest_url"]:
+        return inst["release_manifest_url"]
+    return DEFAULT_MANIFEST_URL
+
+
+def read_manifest_source(source: str) -> dict:
+    if source.startswith(("https://", "http://")):
+        request = urllib.request.Request(
+            source,
+            headers={"Accept": "application/json", "User-Agent": f"Nopeus/{INSTALLER_VERSION}"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                raw = response.read(1024 * 1024 + 1)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise NopeusError(f"Could not download release manifest {source}: {exc}") from exc
+        if len(raw) > 1024 * 1024:
+            raise NopeusError("Release manifest is larger than 1 MiB")
+    else:
+        path = Path(source).expanduser()
+        if not path.is_absolute():
+            path = Path.cwd() / path
+        try:
+            if path.is_symlink() or not path.is_file():
+                raise NopeusError(f"Release manifest is not a regular file: {path}")
+            if path.stat().st_size > 1024 * 1024:
+                raise NopeusError("Release manifest is larger than 1 MiB")
+            raw = path.read_bytes()
+        except NopeusError:
+            raise
+        except OSError as exc:
+            raise NopeusError(f"Could not read release manifest {path}: {exc}") from exc
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise NopeusError(f"Release manifest is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise NopeusError("Release manifest must be a JSON object")
+    return data
+
+
+def validate_release_manifest(data: dict) -> dict:
+    if data.get("schema") != "nopeus.release-manifest/v1" or data.get("schema_version") != 1:
+        raise UsageError("Release manifest schema must be nopeus.release-manifest/v1")
+    release = data.get("release")
+    if not isinstance(release, str) or not RELEASE_RE.fullmatch(release):
+        raise UsageError("Release manifest has an invalid release id")
+    compatibility = data.get("compatibility")
+    if not isinstance(compatibility, dict):
+        raise UsageError("Release manifest is missing compatibility")
+    semver_tuple(str(compatibility.get("min_installer", "")))
+    compat_notes = compatibility.get("notes", [])
+    if not isinstance(compat_notes, list) or not all(isinstance(item, str) for item in compat_notes):
+        raise UsageError("Release manifest compatibility notes must be a list of strings")
+    images = data.get("images")
+    if not isinstance(images, dict):
+        raise UsageError("Release manifest is missing images")
+    unknown = sorted(set(images) - set(IMAGE_ENV))
+    if unknown:
+        raise UsageError(f"Release manifest contains unknown images: {', '.join(unknown)}")
+    for key in REQUIRED_IMAGE_KEYS:
+        validate_digest_ref(images.get(key), f"release image {key}")
+    for key, value in images.items():
+        validate_digest_ref(value, f"release image {key}")
+    sequence = data.get("sequence", ["dashboard", "agent"])
+    if not isinstance(sequence, list) or not all(isinstance(item, str) for item in sequence):
+        raise UsageError("Release manifest sequence must be a list of strings")
+    if sequence not in (["dashboard", "agent"], ["agent", "dashboard"]):
+        raise UsageError("Release manifest sequence must contain dashboard and agent")
+    notes = data.get("notes", [])
+    if not isinstance(notes, list) or not all(isinstance(item, str) for item in notes):
+        raise UsageError("Release manifest notes must be a list of strings")
+    if len(notes) > 50 or any(len(item) > 500 for item in notes):
+        raise UsageError("Release manifest notes are too large")
+    return data
+
+
+def compatibility_report(inst: dict, manifest: dict) -> dict:
+    problems: list[str] = []
+    notes: list[str] = []
+    try:
+        minimum = semver_tuple(str(manifest["compatibility"].get("min_installer", "")))
+        current = semver_tuple(str(inst.get("installer_version", INSTALLER_VERSION)))
+        if current < minimum:
+            problems.append(
+                f"Installer {'.'.join(map(str, current))} is older than required "
+                f"{'.'.join(map(str, minimum))}."
+            )
+    except UsageError as exc:
+        problems.append(str(exc))
+    if manifest["compatibility"].get("agent_api") != inst.get("agent_api", AGENT_API):
+        problems.append("Agent API version is not compatible with this installation.")
+    if manifest.get("sequence") == ["agent", "dashboard"]:
+        notes.append("Manifest asks Agent first; the unified CLI updates dashboard first.")
+    notes.extend(str(item) for item in manifest["compatibility"].get("notes", []) if item)
+    return {"compatible": not problems, "problems": problems, "notes": notes}
+
+
+def check_for_update(inst: dict, source: str) -> dict:
+    data = validate_release_manifest(read_manifest_source(source))
+    compatibility = compatibility_report(inst, data)
+    current_images = {key: inst["images"].get(key) for key in IMAGE_ENV if key in inst["images"]}
+    available_images = {key: data["images"][key] for key in data["images"]}
+    update_available = (
+        str(inst.get("release")) != str(data["release"])
+        or any(available_images.get(key) != value for key, value in current_images.items())
+    )
+    return {
+        "current_release": inst.get("release"),
+        "available_release": data["release"],
+        "update_available": update_available,
+        "compatible": compatibility["compatible"],
+        "notes": list(data.get("notes", [])) + compatibility["notes"] + compatibility["problems"],
+        "checked_at": utcnow(),
+        "manifest_url": source,
+        "current_images": current_images,
+        "available_images": available_images,
+        "compatibility": compatibility,
+        "manifest": data,
+    }
+
+
+def public_check_result(result: dict) -> dict:
+    return {key: value for key, value in result.items() if key != "manifest"}
+
+
+def print_check(result: dict) -> None:
+    print(f"Current release:   {result['current_release']}")
+    print(f"Available release: {result['available_release']}")
+    print(f"Update available:  {'yes' if result['update_available'] else 'no'}")
+    print(f"Compatible:        {'yes' if result['compatible'] else 'no'}")
+    if result["notes"]:
+        print("Notes:")
+        for note in result["notes"]:
+            print(f"  - {note}")
+
+
+def ensure_docker() -> None:
+    result = run(["docker", "compose", "version"], timeout=30)
+    if result.returncode != 0:
+        raise NopeusError("Docker Compose v2 is required.")
+    result = run(["docker", "info"], timeout=60)
+    if result.returncode != 0:
+        raise NopeusError(
+            "Cannot access Docker. Run as root or as a user allowed to use the Docker socket."
+        )
+
+
+def wait_dashboard_connectivity(inst: dict) -> None:
+    script = (
+        "import os,urllib.request;"
+        "url=os.environ['BUSINESS_AGENT_URL'].rstrip('/')+'/v1/healthz';"
+        "req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['BUSINESS_AGENT_TOKEN']});"
+        "urllib.request.urlopen(req,timeout=5).read();"
+        "print('core reachable')"
+    )
+    result = run(
+        compose_command(inst, "business", "exec", "-T", "dashboard", "python3", "-c", script),
+        timeout=30,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip()
+        raise NopeusError(f"Dashboard cannot reach Agent Core: {detail}")
+
+
+def wait_updater_connectivity(inst: dict) -> None:
+    script = (
+        "import os,urllib.request;"
+        "url=os.environ.get('BUSINESS_UPDATER_URL','');"
+        "token=os.environ.get('BUSINESS_UPDATER_TOKEN','');"
+        "assert url and token, 'updater is not configured';"
+        "req=urllib.request.Request(url.rstrip('/')+'/v1/status',headers={'Authorization':'Bearer '+token});"
+        "urllib.request.urlopen(req,timeout=5).read();"
+        "print('updater reachable')"
+    )
+    result = run(
+        compose_command(inst, "business", "exec", "-T", "dashboard", "python3", "-c", script),
+        timeout=30,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip()
+        raise NopeusError(f"Dashboard cannot reach the host updater: {detail}")
+
+
+def rollback_env_files(inst: dict, previous: dict) -> None:
+    for layer in ("agent", "business"):
+        env_path = Path(inst[layer]["env"])
+        updates = {
+            IMAGE_ENV[key]: ref
+            for key, ref in previous.get("images", {}).items()
+            if key in IMAGE_ENV
+        }
+        if updates:
+            write_env_merge(env_path, updates)
+
+
+def validate_compose(inst: dict) -> None:
+    for layer in ("agent", "business"):
+        result = run(compose_command(inst, layer, "config", "-q"), timeout=60)
+        if result.returncode != 0:
+            detail = (result.stderr or "").strip()
+            raise NopeusError(f"Rendered {layer} Compose configuration is invalid: {detail}")
+
+
+def backup_image(inst: dict) -> str:
+    image = validate_digest_ref(inst["images"].get("agent_backup"), "installation image agent_backup")
+    result = run(["docker", "image", "inspect", image], timeout=30)
+    if result.returncode != 0:
+        log(f"Pulling backup helper image {image_short(image)}...")
+        pull = run(["docker", "pull", image], timeout=900)
+        if pull.returncode != 0:
+            raise NopeusError(f"Could not pull the backup helper image: {pull.stderr.strip()}")
+    return image
+
+
+def compose_volumes(inst: dict, layer: str) -> list[str]:
+    project = inst[layer]["project"]
+    result = run(
+        [
+            "docker",
+            "volume",
+            "ls",
+            "-q",
+            "--filter",
+            f"label=com.docker.compose.project={project}",
+        ],
+        timeout=30,
+    )
+    if result.returncode != 0:
+        return []
+    names = []
+    for name in (result.stdout or "").splitlines():
+        name = name.strip()
+        if VOLUME_RE.fullmatch(name) and (
+            name in inst.get("volumes", {}).get(layer, [])
+            or name.startswith(project + "_")
+        ):
+            names.append(name)
+    return sorted(set(names))
+
+
+def safe_backup_destination(root: Path, value: str | None) -> Path:
+    if value:
+        destination = Path(value).expanduser()
+        if not destination.is_absolute():
+            destination = Path.cwd() / destination
+        if destination.is_symlink():
+            raise UsageError("Backup destination must not be a symlink")
+        destination = destination.resolve()
+    else:
+        base = root / "backups"
+        destination = base / compact_utc()
+        suffix = 2
+        while destination.exists():
+            destination = base / f"{compact_utc()}-{suffix}"
+            suffix += 1
+    if destination == Path("/") or len(destination.parts) < 2:
+        raise UsageError("Refusing to use an unsafe backup destination")
+    if destination.is_symlink():
+        raise UsageError("Backup destination must not be a symlink")
+    resolved_root = root.resolve()
+    if destination == resolved_root:
+        raise UsageError("Backup destination must not be the install root")
+    for protected in (root / "secrets", root / "agent", root / "business"):
+        protected_resolved = protected.resolve()
+        if destination == protected_resolved or protected_resolved in destination.parents:
+            raise UsageError("Backup destination must not be inside a configuration or secrets directory")
+    if destination.exists():
+        if not destination.is_dir():
+            raise UsageError(f"Backup destination is not a directory: {destination}")
+        if any(destination.iterdir()):
+            raise UsageError(f"Refusing to overwrite non-empty backup destination: {destination}")
+    return destination
+
+
+def write_backup_manifest(destination: Path, root: Path, inst: dict, volumes: list[str]) -> None:
+    files: dict[str, dict] = {}
+    for path in sorted(destination.rglob("*")):
+        if path.is_file() and not path.is_symlink() and path.name != "backup.json":
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            files[str(path.relative_to(destination))] = {
+                "sha256": digest.hexdigest(),
+                "size": path.stat().st_size,
+            }
+    data = {
+        "schema": "nopeus.unified-backup/v1",
+        "created_at": utcnow(),
+        "release": inst.get("release"),
+        "installer_version": inst.get("installer_version"),
+        "install_root": str(root),
+        "projects": {
+            "agent": inst["agent"]["project"],
+            "business": inst["business"]["project"],
+        },
+        "volumes": volumes,
+        "contains_secrets": True,
+        "encryption": "none",
+        "files": files,
+        "restore": {
+            "status": "not automated in this release",
+            "note": "Restore the vault secret, Agent token, PostgreSQL dump and volumes together.",
+        },
+    }
+    save_json(destination / "backup.json", data, 0o600)
+
+
+def copy_private_tree(source: Path, destination: Path) -> None:
+    if not source.exists():
+        return
+    if source.is_symlink() or not source.is_dir():
+        raise NopeusError(f"Refusing to back up non-directory or symlink: {source}")
+    destination.mkdir(parents=True, exist_ok=False, mode=0o700)
+    for item in source.rglob("*"):
+        relative = item.relative_to(source)
+        target = destination / relative
+        if item.is_symlink():
+            raise NopeusError(f"Refusing to back up symlink: {item}")
+        if item.is_dir():
+            target.mkdir(mode=0o700, exist_ok=True)
+        elif item.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            shutil.copy2(item, target)
+            os.chmod(target, 0o600)
+
+
+def create_backup(root: Path, inst: dict, destination: Path) -> Path:
+    log(f"Creating a consistent backup in {destination}...")
+    step("backup", "running", str(destination))
+    ensure_docker()
+    destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    created = not destination.exists()
+    destination.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(destination, 0o700)
+    volumes_dir = destination / "volumes"
+    volumes_dir.mkdir(mode=0o700)
+    agent_was_running = bool(
+        [line for line in run(compose_command(inst, "agent", "ps", "--services", "--status", "running"), timeout=30).stdout.splitlines() if line.strip()]
+    )
+    business_was_running = bool(
+        [line for line in run(compose_command(inst, "business", "ps", "--services", "--status", "running"), timeout=30).stdout.splitlines() if line.strip()]
+    )
+    completed = False
+    try:
+        for layer in ("business", "agent"):
+            run(compose_command(inst, layer, "stop"), timeout=300)
+        postgres_start = run(
+            compose_command(inst, "agent", "up", "-d", "--wait", "--wait-timeout", "180", "postgres"),
+            timeout=240,
+        )
+        if postgres_start.returncode != 0:
+            raise NopeusError(
+                "Could not start PostgreSQL for the backup: " + postgres_start.stderr.strip()
+            )
+        dump_path = destination / "postgres.dump"
+        with dump_path.open("wb") as dump:
+            os.chmod(dump_path, 0o600)
+            dump_result = run(
+                compose_command(
+                    inst,
+                    "agent",
+                    "exec",
+                    "-T",
+                    "postgres",
+                    "sh",
+                    "-ec",
+                    'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"',
+                ),
+                timeout=1800,
+                stdout=dump,
+            )
+        if dump_result.returncode != 0:
+            raise NopeusError(
+                "PostgreSQL dump failed: " + (dump_result.stderr or "").strip()
+            )
+        with dump_path.open("rb") as dump:
+            verify = run(
+                compose_command(inst, "agent", "exec", "-T", "postgres", "pg_restore", "--list"),
+                timeout=120,
+                stdin=dump,
+            )
+        if verify.returncode != 0:
+            raise NopeusError("The PostgreSQL dump did not validate with pg_restore --list")
+        run(compose_command(inst, "agent", "stop", "postgres"), timeout=120)
+        helper = backup_image(inst)
+        volumes: list[str] = []
+        for layer in ("agent", "business"):
+            for volume in compose_volumes(inst, layer):
+                volumes.append(volume)
+                archive = f"/backup/{volume}.tar.gz"
+                tar_result = run(
+                    [
+                        "docker",
+                        "run",
+                        "--rm",
+                        "--network",
+                        "none",
+                        "--user",
+                        "0:0",
+                        "--security-opt",
+                        "no-new-privileges:true",
+                        "--cap-drop",
+                        "ALL",
+                        "--cap-add",
+                        "DAC_OVERRIDE",
+                        "-v",
+                        f"{volume}:/source:ro",
+                        "-v",
+                        f"{volumes_dir}:/backup",
+                        "--entrypoint",
+                        "tar",
+                        helper,
+                        "-czf",
+                        archive,
+                        "-C",
+                        "/source",
+                        ".",
+                    ],
+                    timeout=1800,
+                )
+                if tar_result.returncode != 0:
+                    raise NopeusError(
+                        f"Could not archive volume {volume}: {tar_result.stderr.strip()}"
+                    )
+                os.chmod(volumes_dir / f"{volume}.tar.gz", 0o600)
+        secrets_source = root / "secrets"
+        if secrets_source.is_dir():
+            copy_private_tree(secrets_source, destination / "secrets")
+        for relative in (
+            "installation.json",
+            "release-manifest.json",
+            "agent/compose.yaml",
+            "agent/.env",
+            "business/compose.yaml",
+            "business/.env",
+        ):
+            source = root / relative
+            if not source.exists():
+                continue
+            target = destination / "config" / relative
+            target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if source.is_symlink() or not source.is_file():
+                raise NopeusError(f"Refusing to back up non-file or symlink: {source}")
+            shutil.copy2(source, target)
+            os.chmod(target, 0o600)
+        write_backup_manifest(destination, root, inst, volumes)
+        completed = True
+        step("backup", "succeeded", str(destination))
+    finally:
+        restart_error: str | None = None
+        try:
+            if agent_was_running:
+                result = run(
+                    compose_command(
+                        inst, "agent", "up", "-d", "--wait", "--wait-timeout", "600", "--no-build"
+                    ),
+                    timeout=700,
+                )
+                if result.returncode != 0:
+                    restart_error = (result.stderr or "").strip() or "Agent did not restart"
+            if business_was_running:
+                result = run(
+                    compose_command(
+                        inst, "business", "up", "-d", "--wait", "--wait-timeout", "300", "--no-build"
+                    ),
+                    timeout=400,
+                )
+                if result.returncode != 0:
+                    restart_error = (result.stderr or "").strip() or "Dashboard did not restart"
+        finally:
+            if not completed:
+                failed = destination.with_name(destination.name + ".failed")
+                with contextlib.suppress(OSError):
+                    if failed.exists():
+                        shutil.rmtree(failed)
+                    os.replace(destination, failed)
+                step("backup", "failed", str(failed))
+                if created:
+                    warn(f"Incomplete backup retained for diagnosis at {failed}")
+        if restart_error:
+            raise NopeusError(
+                f"Backup finished but the stack did not restart cleanly: {restart_error}"
+            )
+    if not completed:
+        raise NopeusError("Backup did not complete")
+    log(f"Backup complete: {destination}")
+    return destination
+
+
+def command_status(args, root: Path) -> int:
+    try:
+        inst = load_installation(root)
+    except NopeusError as exc:
+        if STATE["json"]:
+            print(json.dumps({"ok": False, "error": str(exc), "install_root": str(root)}))
+        else:
+            warn(f"Nopeus is not installed at {root}: {exc}")
+        return 1
+    status = collect_status(root, inst)
+    if STATE["json"]:
+        print(json.dumps(status, indent=2, sort_keys=True))
+    else:
+        print_status(status)
+    return 0 if status["ok"] else 1
+
+
+def command_check(args, root: Path) -> int:
+    inst = load_installation(root)
+    source = manifest_source(args.manifest, inst)
+    result = check_for_update(inst, source)
+    if STATE["json"]:
+        print(json.dumps(public_check_result(result), indent=2, sort_keys=True))
+    else:
+        print_check(result)
+    return 0
+
+
+def command_update(args, root: Path) -> int:
+    ensure_docker()
+    inst = load_installation(root)
+    source = manifest_source(args.manifest, inst)
+    check = check_for_update(inst, source)
+    if not check["compatible"]:
+        raise NopeusError(
+            "The available release is not compatible with this installation: "
+            + "; ".join(check["compatibility"]["problems"]),
+            2,
+        )
+    if not check["update_available"]:
+        log(f"Nopeus {inst.get('release')} is already up to date.")
+        if STATE["json"]:
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "updated": False,
+                        "release": inst.get("release"),
+                        "check": public_check_result(check),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        return 0
+    with installation_lock(root):
+        source = manifest_source(args.manifest, inst)
+        check = check_for_update(inst, source)
+        if not check["compatible"]:
+            raise NopeusError("Compatibility changed while the update was starting.", 2)
+        if not check["update_available"]:
+            log(f"Nopeus {inst.get('release')} is already up to date.")
+            return 0
+        previous = {
+            "saved_at": utcnow(),
+            "release": inst.get("release"),
+            "images": dict(inst.get("images", {})),
+            "backup": None,
+        }
+        backup_destination = safe_backup_destination(root, args.backup)
+        create_backup(root, inst, backup_destination)
+        previous["backup"] = str(backup_destination)
+        save_json(root / "previous-update.json", previous, 0o600)
+        previous_env: dict[str, str] = {}
+        for layer in ("agent", "business"):
+            env_path = Path(inst[layer]["env"])
+            previous_env[layer] = env_path.read_text(encoding="utf-8")
+        updates = {
+            IMAGE_ENV[key]: check["manifest"]["images"][key]
+            for key in check["manifest"]["images"]
+            if key in IMAGE_ENV
+        }
+        containers_changed = False
+        try:
+            for layer in ("agent", "business"):
+                write_env_merge(Path(inst[layer]["env"]), updates)
+            validate_compose(inst)
+            log("Pulling pinned images...")
+            step("pull", "running")
+            for layer in ("agent", "business"):
+                pull = run(compose_command(inst, layer, "pull"), timeout=3600)
+                if pull.returncode != 0:
+                    raise NopeusError(
+                        f"Could not pull the {layer} images: {pull.stderr.strip()}"
+                    )
+            step("pull", "succeeded")
+            log("Updating the Business dashboard...")
+            step("dashboard", "running", check["manifest"]["release"])
+            containers_changed = True
+            dashboard = run(
+                compose_command(
+                    inst,
+                    "business",
+                    "up",
+                    "-d",
+                    "--wait",
+                    "--wait-timeout",
+                    "600",
+                    "--no-build",
+                    "dashboard",
+                ),
+                timeout=700,
+            )
+            if dashboard.returncode != 0:
+                raise NopeusError(
+                    "Dashboard did not update cleanly: " + dashboard.stderr.strip()
+                )
+            wait_dashboard_connectivity(inst)
+            step("dashboard", "succeeded")
+            log("Updating Agent services...")
+            step("agent", "running", check["manifest"]["release"])
+            agent = run(
+                compose_command(
+                    inst,
+                    "agent",
+                    "up",
+                    "-d",
+                    "--wait",
+                    "--wait-timeout",
+                    "900",
+                    "--no-build",
+                ),
+                timeout=1000,
+            )
+            if agent.returncode != 0:
+                raise NopeusError("Agent did not update cleanly: " + agent.stderr.strip())
+            step("agent", "succeeded")
+            log("Running health checks...")
+            step("health", "running")
+            status = collect_status(root, inst)
+            if not status["ok"]:
+                bad = ", ".join(
+                    f"{item['service']}={item['state']}/{item['health']}"
+                    for item in status["services"]
+                    if not item["ok"]
+                )
+                raise NopeusError(f"Update finished but health checks failed: {bad}")
+            step("health", "succeeded")
+        except BaseException:
+            # If nothing has been recreated yet, restore the environment files so
+            # the installation does not point at images that were never started.
+            # Once a container has used the new references, keep the state and
+            # require an explicit `nopeus rollback` (database rollback needs a
+            # matching backup and is never automatic).
+            if not containers_changed:
+                for layer in ("agent", "business"):
+                    atomic_write(Path(inst[layer]["env"]), previous_env[layer], 0o600)
+            raise
+        inst["release"] = check["manifest"]["release"]
+        inst["images"] = {**inst.get("images", {}), **check["manifest"]["images"]}
+        inst["last_backup"] = str(backup_destination)
+        inst["last_update"] = {
+            "release": inst["release"],
+            "updated_at": utcnow(),
+            "backup": str(backup_destination),
+        }
+        save_installation(root, inst)
+        save_json(root / "release-manifest.json", check["manifest"], 0o600)
+        save_json(
+            root / "updater" / "last-update.json",
+            {
+                "release": inst["release"],
+                "updated_at": utcnow(),
+                "backup": str(backup_destination),
+            },
+            0o600,
+        )
+        if STATE["json"]:
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "updated": True,
+                        "release": inst["release"],
+                        "backup": str(backup_destination),
+                        "steps": ["backup", "pull", "dashboard", "agent", "health"],
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            print(f"Updated to {inst['release']}.")
+            print(f"Backup: {backup_destination}")
+    return 0
+
+
+def command_backup(args, root: Path) -> int:
+    inst = load_installation(root)
+    destination = safe_backup_destination(root, args.path)
+    ensure_docker()
+    with installation_lock(root):
+        result = create_backup(root, inst, destination)
+        inst["last_backup"] = str(result)
+        save_installation(root, inst)
+    if STATE["json"]:
+        print(json.dumps({"ok": True, "backup": str(result)}))
+    else:
+        print(f"Backup created: {result}")
+        print("Backups contain secrets and are not encrypted. Encrypt before moving off-host.")
+    return 0
+
+
+def is_managed_launcher(path: Path, root: Path) -> bool:
+    try:
+        if path.is_symlink():
+            target = os.readlink(path)
+            if target == "nopeus":
+                return (path.parent / "nopeus").resolve() == (root / "nopeus").resolve()
+            return Path(target).resolve() == (root / "nopeus").resolve()
+        if not path.is_file():
+            return False
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            head = "".join(handle.readline() for _ in range(3))
+        return "# Nopeus unified managed launcher" in head
+    except OSError:
+        return False
+
+
+def systemctl_available() -> bool:
+    return shutil.which("systemctl") is not None and Path("/run/systemd/system").is_dir()
+
+
+def managed_unit(path: str, root: Path) -> bool:
+    unit = Path(path)
+    if not unit.is_file() or unit.is_symlink():
+        return False
+    try:
+        text = unit.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return "# Nopeus unified host updater" in text and str(root) in text
+
+
+def collect_uninstall_plan(root: Path, inst: dict) -> dict:
+    plan: dict[str, list[str]] = {
+        "containers": [],
+        "networks": [],
+        "volumes": [],
+        "images": [],
+        "launchers": [],
+        "unit": [],
+    }
+    for layer in ("agent", "business"):
+        project = inst[layer]["project"]
+        result = run(
+            [
+                "docker",
+                "ps",
+                "-a",
+                "--filter",
+                f"label=com.docker.compose.project={project}",
+                "--format",
+                "{{.Names}}",
+            ],
+            timeout=30,
+        )
+        if result.returncode == 0:
+            plan["containers"].extend(
+                line.strip() for line in result.stdout.splitlines() if line.strip()
+            )
+        result = run(
+            [
+                "docker",
+                "network",
+                "ls",
+                "--filter",
+                f"label=com.docker.compose.project={project}",
+                "--format",
+                "{{.Name}}",
+            ],
+            timeout=30,
+        )
+        if result.returncode == 0:
+            plan["networks"].extend(
+                line.strip() for line in result.stdout.splitlines() if line.strip()
+            )
+        plan["volumes"].extend(compose_volumes(inst, layer))
+    plan["images"] = sorted(set(inst.get("images", {}).values()))
+    launcher = inst.get("launcher")
+    alias = inst.get("agent_alias")
+    if isinstance(launcher, str) and is_managed_launcher(Path(launcher), root):
+        plan["launchers"].append(launcher)
+    if isinstance(alias, str) and is_managed_launcher(Path(alias), root):
+        plan["launchers"].append(alias)
+    unit = inst.get("updater", {}).get("unit_path")
+    if isinstance(unit, str) and managed_unit(unit, root):
+        plan["unit"].append(unit)
+    return plan
+
+
+def print_uninstall_plan(root: Path, inst: dict, plan: dict, purge: bool) -> None:
+    print("Nopeus uninstall plan")
+    print(f"  Install root: {root}")
+    print(f"  Agent project: {inst['agent']['project']}")
+    print(f"  Business project: {inst['business']['project']}")
+    print()
+    print("Will remove:")
+    print(f"  Containers ({len(plan['containers'])}): {', '.join(plan['containers']) or 'none'}")
+    print(f"  Networks ({len(plan['networks'])}): {', '.join(plan['networks']) or 'none'}")
+    if plan["launchers"]:
+        print(f"  Launchers: {', '.join(plan['launchers'])}")
+    if plan["unit"]:
+        print(f"  Host updater: {', '.join(plan['unit'])}")
+    if purge:
+        print(f"  Data volumes ({len(plan['volumes'])}): {', '.join(plan['volumes']) or 'none'}")
+        print(f"  Pinned images ({len(plan['images'])}): {', '.join(plan['images']) or 'none'}")
+        print(f"  Secrets: {root / 'secrets'}")
+        print(f"  Backups: {root / 'backups'} (external backup paths are not deleted)")
+        print(f"  Installation files: {root}")
+    else:
+        print("  Containers and installation-owned networks")
+    print()
+    print("Will keep:")
+    if purge:
+        print("  Nothing inside the installation.")
+    else:
+        print(f"  Data volumes ({len(plan['volumes'])}): {', '.join(plan['volumes']) or 'none'}")
+        print(f"  Secrets and setup code: {root / 'secrets'}")
+        print(f"  Backups: {root / 'backups'}")
+        print(f"  Manifest and Compose files: {root}")
+        print(f"  Images: {len(plan['images'])} pinned references remain in the Docker cache")
+    print()
+    print("Not removed by this command:")
+    print("  external DNS records; a shared Traefik/Coolify/Caddy configuration;")
+    print("  backups copied off this host; provider-side logs or model account data;")
+    print("  remote Agent nodes.")
+
+
+def confirm_uninstall(purge: bool, args) -> None:
+    if purge:
+        supplied = args.confirm
+        if supplied is None:
+            if not sys.stdin.isatty():
+                raise UsageError(
+                    f'Refusing to purge without confirmation. Use --confirm "{PURGE_PHRASE}".'
+                )
+            supplied = input(f'Type "{PURGE_PHRASE}" to delete all installation data: ')
+        if supplied != PURGE_PHRASE:
+            raise UsageError("Purge confirmation did not match; nothing was removed.")
+        return
+    if args.yes:
+        return
+    if not sys.stdin.isatty():
+        raise UsageError("Refusing to uninstall without a terminal. Use --yes to confirm.")
+    supplied = input(f'Type "{UNINSTALL_PHRASE}" to remove services (data is kept): ')
+    if supplied != UNINSTALL_PHRASE:
+        raise UsageError("Uninstall confirmation did not match; nothing was removed.")
+
+
+def remove_managed_launchers(plan: dict) -> None:
+    for value in plan["launchers"]:
+        path = Path(value)
+        if path.is_symlink() or path.is_file():
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+
+def remove_updater(inst: dict, plan: dict) -> None:
+    firewall = inst.get("updater", {}).get("firewall") or {}
+    if firewall.get("tool") == "ufw" and shutil.which("ufw"):
+        values = [
+            firewall.get("interface"),
+            firewall.get("subnet"),
+            firewall.get("address"),
+            firewall.get("port"),
+        ]
+        if all(isinstance(value, (str, int)) and str(value) for value in values):
+            run(
+                [
+                    "ufw",
+                    "delete",
+                    "allow",
+                    "in",
+                    "on",
+                    str(values[0]),
+                    "from",
+                    str(values[1]),
+                    "to",
+                    str(values[2]),
+                    "port",
+                    str(values[3]),
+                    "proto",
+                    "tcp",
+                ],
+                timeout=60,
+            )
+    unit_paths = plan["unit"]
+    unit_name = inst.get("updater", {}).get("service", "nopeus-updater.service")
+    for value in unit_paths:
+        path = Path(value)
+        if path == Path("/etc/systemd/system") / unit_name and systemctl_available():
+            run(["systemctl", "disable", "--now", unit_name], timeout=60)
+            run(["systemctl", "daemon-reload"], timeout=60)
+        with contextlib.suppress(OSError):
+            path.unlink()
+
+
+def direct_remove(plan: dict) -> None:
+    if plan["containers"]:
+        run(["docker", "rm", "-f", *plan["containers"]], timeout=300)
+    if plan["networks"]:
+        run(["docker", "network", "rm", *plan["networks"]], timeout=300)
+
+
+def command_uninstall(args, root: Path) -> int:
+    if not (root / "installation.json").exists():
+        print(f"No Nopeus installation found at {root}; nothing to do.")
+        return 0
+    inst = load_installation(root)
+    if args.purge and run(["docker", "info"], timeout=30).returncode != 0:
+        raise NopeusError(
+            "Refusing to purge while Docker is unavailable: data volumes and images "
+            "could not be removed safely. Start Docker and retry."
+        )
+    if args.purge:
+        args.keep_data = False
+    plan = collect_uninstall_plan(root, inst)
+    print_uninstall_plan(root, inst, plan, args.purge)
+    if args.dry_run:
+        return 0
+    confirm_uninstall(args.purge, args)
+    remove_updater(inst, plan)
+    for layer in ("business", "agent"):
+        if compose_files_exist(inst, layer):
+            down = ["down", "--remove-orphans"]
+            if args.purge:
+                down.insert(1, "--volumes")
+            result = run(compose_command(inst, layer, *down), timeout=600)
+            if result.returncode != 0:
+                warn(
+                    f"Compose could not fully remove the {layer} project; "
+                    "removing remaining labelled resources directly."
+                )
+    direct_remove(plan)
+    volume_failures = 0
+    if args.purge and plan["volumes"]:
+        for volume in plan["volumes"]:
+            if not VOLUME_RE.fullmatch(volume):
+                warn(f"Skipping unexpected volume name: {volume}")
+                continue
+            # `compose down --volumes` usually removes these first. Treat an
+            # already-absent volume as success, not as a failed purge.
+            if run(["docker", "volume", "inspect", volume], timeout=30).returncode != 0:
+                continue
+            result = run(["docker", "volume", "rm", volume], timeout=120)
+            if result.returncode != 0:
+                volume_failures += 1
+                warn(f"Could not remove volume {volume}: {result.stderr.strip()}")
+    if args.purge and volume_failures:
+        warn("Purge incomplete: at least one data volume is still present.")
+        warn(f"The launcher and install root were kept so the purge can be retried: {root}")
+        return 1
+    if args.purge and plan["images"]:
+        for image in plan["images"]:
+            if not DIGEST_RE.fullmatch(image):
+                warn(f"Skipping unexpected image reference: {image}")
+                continue
+            result = run(["docker", "image", "rm", image], timeout=600)
+            if result.returncode != 0:
+                warn(f"Could not remove image {image}: {result.stderr.strip()}")
+    remove_managed_launchers(plan)
+    if args.purge:
+        if root == Path("/") or not (root / "installation.json").is_file():
+            raise NopeusError("Refusing to delete an unsafe install root")
+        shutil.rmtree(root)
+        print("Nopeus removed: services, data volumes, secrets, local backups, pinned images,")
+        print("launcher and host updater. External DNS, shared proxy configuration, off-host")
+        print("backups and provider-side data must be removed separately.")
+    else:
+        print("Nopeus services removed. Data volumes, secrets, backups, manifest and images were kept.")
+        print("The launcher and host updater were removed. Reinstall with the same install root")
+        print("to reuse the data, or run the installer with --purge to delete everything.")
+    return 0
+
+
+def command_rollback(args, root: Path) -> int:
+    ensure_docker()
+    inst = load_installation(root)
+    previous = read_json(root / "previous-update.json")
+    images = previous.get("images")
+    if not isinstance(images, dict):
+        raise NopeusError("No previous image set is recorded; rollback is unavailable.")
+    for key in REQUIRED_IMAGE_KEYS:
+        validate_digest_ref(images.get(key), f"previous image {key}")
+    if not args.yes:
+        if not sys.stdin.isatty():
+            raise UsageError("Refusing to roll back without a terminal. Use --yes.")
+        supplied = input('Type "rollback nopeus" to restore the previous images: ')
+        if supplied != "rollback nopeus":
+            raise UsageError("Rollback cancelled.")
+    with installation_lock(root):
+        rollback_env_files(inst, previous)
+        validate_compose(inst)
+        log("Restoring the previous image set...")
+        step("rollback", "running", str(previous.get("release")))
+        for layer in ("agent", "business"):
+            pull = run(compose_command(inst, layer, "pull"), timeout=1800)
+            if pull.returncode != 0:
+                raise NopeusError(f"Could not restore {layer} images: {pull.stderr.strip()}")
+        dashboard = run(
+            compose_command(
+                inst,
+                "business",
+                "up",
+                "-d",
+                "--wait",
+                "--wait-timeout",
+                "600",
+                "--no-build",
+                "dashboard",
+            ),
+            timeout=700,
+        )
+        if dashboard.returncode != 0:
+            raise NopeusError("Dashboard rollback failed: " + dashboard.stderr.strip())
+        agent = run(
+            compose_command(
+                inst, "agent", "up", "-d", "--wait", "--wait-timeout", "900", "--no-build"
+            ),
+            timeout=1000,
+        )
+        if agent.returncode != 0:
+            raise NopeusError("Agent rollback failed: " + agent.stderr.strip())
+        status = collect_status(root, inst)
+        if not status["ok"]:
+            raise NopeusError("Rollback started but health checks failed.")
+        inst["release"] = previous.get("release")
+        inst["images"] = images
+        inst["last_update"] = {
+            "release": previous.get("release"),
+            "updated_at": utcnow(),
+            "rolled_back": True,
+            "database": "not rolled back",
+        }
+        save_installation(root, inst)
+        step("rollback", "succeeded", str(previous.get("release")))
+    if STATE["json"]:
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "release": previous.get("release"),
+                    "database": "not rolled back; restore the matching backup",
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+    else:
+        print("Previous images restored.")
+        print("Database schema was NOT rolled back. A schema downgrade requires restoring the")
+        print("matching backup; images and database must be restored together.")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="nopeus",
+        description="Nopeus Agent Core + Business dashboard lifecycle command.",
+    )
+    parser.add_argument("--install-root", help="installation root (default /opt/nopeus)")
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    parser.add_argument("--quiet", action="store_true", help="suppress human progress output")
+    parser.add_argument("--version", action="version", version=f"nopeus {INSTALLER_VERSION}")
+    sub = parser.add_subparsers(dest="command")
+
+    status = sub.add_parser("status", help="show dashboard, Agent, database and connector health")
+    status.set_defaults(func=command_status)
+
+    update = sub.add_parser("update", help="update the whole installation")
+    update.add_argument("--check", action="store_true", help="report versions without changing anything")
+    update.add_argument("--manifest", help="release manifest URL or local file")
+    update.add_argument("--backup", help="backup destination directory")
+    update.add_argument("--yes", action="store_true", help="unattended (updates always create a backup)")
+    update.set_defaults(func=None)
+
+    backup = sub.add_parser("backup", help="create a consistent local backup")
+    backup.add_argument("path", nargs="?", help="destination directory (default <root>/backups/<timestamp>)")
+    backup.set_defaults(func=command_backup)
+
+    uninstall = sub.add_parser("uninstall", help="remove services; data is kept unless --purge")
+    uninstall.add_argument("--purge", action="store_true", help="also remove data, secrets, backups and images")
+    uninstall.add_argument("--dry-run", action="store_true", help="print the removal plan only")
+    uninstall.add_argument("--yes", action="store_true", help="confirm the normal uninstall")
+    uninstall.add_argument("--confirm", help=f'purge phrase: "{PURGE_PHRASE}"')
+    uninstall.add_argument("--keep-data", action="store_true", help="accepted for compatibility")
+    uninstall.set_defaults(func=command_uninstall)
+
+    rollback = sub.add_parser("rollback", help="restore the previous image set after a failed update")
+    rollback.add_argument("--yes", action="store_true", help="confirm without a terminal")
+    rollback.set_defaults(func=command_rollback)
+
+    sub.add_parser("help", help="show this help")
+    return parser
+
+
+def hoist_globals(argv: list[str]) -> list[str]:
+    globals_with_value = {"--install-root"}
+    globals_bool = {"--json", "--quiet"}
+    moved: list[str] = []
+    rest: list[str] = []
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg in globals_with_value:
+            moved.append(arg)
+            if index + 1 < len(argv):
+                moved.append(argv[index + 1])
+                index += 2
+                continue
+            index += 1
+            continue
+        if any(arg.startswith(flag + "=") for flag in globals_with_value):
+            moved.append(arg)
+            index += 1
+            continue
+        if arg in globals_bool:
+            moved.append(arg)
+            index += 1
+            continue
+        rest.append(arg)
+        index += 1
+    return moved + rest
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = hoist_globals(list(sys.argv[1:] if argv is None else argv))
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    STATE["json"] = bool(args.json)
+    STATE["quiet"] = bool(args.quiet)
+    if not args.command or args.command == "help":
+        parser.print_help()
+        return 0
+    root = resolve_root(args.install_root)
+    try:
+        if args.command == "update":
+            if args.check:
+                return command_check(args, root)
+            return command_update(args, root)
+        return args.func(args, root)
+    except NopeusError as exc:
+        if STATE["json"]:
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "error": str(exc),
+                        "code": exc.code,
+                        "checked_at": utcnow(),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
+        return exc.code
+    except KeyboardInterrupt:
+        print("Interrupted.", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

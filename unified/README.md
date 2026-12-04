@@ -1,0 +1,356 @@
+# Unified Nopeus installer and lifecycle
+
+Status: pilot implementation slice for one Agent Core + Business dashboard
+deployment on one Linux x86-64 Docker host. It replaces the earlier split
+installers for new customer deployments while keeping the standalone Agent
+installer available for Agent-only installations.
+
+The installer does **not** create a company, administrator, employee, agent,
+DNS record or TLS certificate. It installs infrastructure and prints the
+dashboard URL and the one-time setup code.
+
+## Install
+
+From a checkout of this repository:
+
+```sh
+sudo bash unified/install.sh
+```
+
+From the published raw file:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/install.sh \
+  | sudo bash -s -- --public-url https://dash.example.com
+```
+
+The default is a loopback-only dashboard:
+
+```text
+http://127.0.0.1:8080
+```
+
+Use `--domain` to record the intended public origin, and `--public-url` for the
+exact HTTPS origin used by OAuth callbacks. The installer still binds the
+dashboard to loopback. Put an authenticated TLS reverse proxy in front of it.
+
+Dry run:
+
+```sh
+sudo bash unified/install.sh --dry-run --public-url https://dash.example.com
+```
+
+Requirements:
+
+- Linux x86-64. The current slice is not validated on arm64.
+- Docker Engine with Compose v2 and permission to use the Docker socket.
+- Root for `/opt/nopeus`, `/usr/local/bin` and the systemd updater.
+- At least roughly 4 GiB RAM and 10 GiB free disk for images, browser profiles
+  and backups. These are warnings, not hard gates.
+
+The first run generates:
+
+- `NOPEUS_AGENT_TOKEN`
+- `NOPEUS_VAULT_SECRET`
+- PostgreSQL password
+- dashboard one-time setup code
+- updater bearer token
+- Business channel authorization token
+
+Only the dashboard URL and setup code are printed. All secrets are stored under
+`<install-root>/secrets` with mode `0600` and are never written to this
+repository. Re-running the installer reuses them; it does not rotate the vault
+secret.
+
+## Topology
+
+```text
+host
+  nopeus-agent-v1 project                    nopeus-business project
+  -----------------------------------        ------------------------------
+  postgres      (internal only)              dashboard  (only host port)
+  sandbox       (internal + egress)              | 127.0.0.1:8080
+  browser-pool  (internal + egress)              |
+  channel-gw    (internal + egress)              +-- nopeus-business_egress
+  media         (internal + egress)              |   (OAuth, Nightmail,
+  core          (internal + egress)              |    providers, updater)
+  desktop       (optional profile)               |
+                                             agent-internal (external)
+                                                 |
+                                                 +-- core:4000
+```
+
+- Agent Core, PostgreSQL, sandbox, browser pool, channel gateway and media have
+  **no host ports**.
+- The dashboard joins the Agent internal network to reach `http://core:4000`
+  and a separate outbound-capable network for OAuth, Nightmail and model
+  provider traffic.
+- The dashboard does **not** receive the Docker socket.
+- The host updater binds only to `127.0.0.1` and the detected Docker bridge
+  gateway. The dashboard reaches it through `host.docker.internal`, mapped to
+  that exact gateway in Compose.
+
+## Layout
+
+```text
+/opt/nopeus/
+  installation.json            # projects, images, networks, versions, paths
+  release-manifest.json        # current release metadata
+  install.sh
+  nopeus                       # lifecycle CLI (also symlinked into /usr/local/bin)
+  agent/
+    compose.yaml
+    .env                       # mode 0600
+  business/
+    compose.yaml
+    .env                       # mode 0600
+  secrets/                     # mode 0700, files mode 0600
+  backups/                     # mode 0700
+  updater/
+    nopeus-updater.py
+    updater.env
+  updater-audit.log            # written by the host updater
+```
+
+`/usr/local/bin/nopeus` points at `<install-root>/nopeus`.
+`/usr/local/bin/nopeus-agent` is a relative alias when that name is free. The
+installer refuses to overwrite an unrelated `nopeus` launcher and leaves an
+unrelated `nopeus-agent` command untouched.
+
+## Images
+
+Every product image is pinned by digest in `compose.agent.yaml`,
+`compose.business.yaml` and `installation.json`.
+
+| Component | Image |
+| --- | --- |
+| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9480a234...` (`pilot-20261204-admin`) |
+| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:abd19096...` (`business-review-candidate`) |
+| sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:38606910...` |
+| browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:d70e53f7...` |
+| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:691d023d...` |
+| media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:902626e2...` |
+| desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d2d626c8...` |
+| backup (profile) | `ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:97bf1433...` |
+
+PostgreSQL is also pinned by digest. The installer repairs an existing
+installation; it deliberately does **not** upgrade images on re-run. Use
+`nopeus update` for upgrades so a backup, compatibility check and health gate
+run first.
+
+## Lifecycle commands
+
+```sh
+sudo nopeus status
+sudo nopeus update --check
+sudo nopeus update
+sudo nopeus backup [path]
+sudo nopeus uninstall
+sudo nopeus uninstall --purge
+sudo nopeus rollback --yes
+```
+
+`status` reports required service state/health, release, image digests, the
+PostgreSQL health and the channel/media connector services. Per-employee app
+connections are workspace data and are not host-checkable; the command says so.
+
+`update --check` reads the release manifest and reports current, available and
+compatibility without changing the deployment. It does not call Docker and does
+not write installation metadata.
+
+`update`:
+
+1. reads and validates the pinned release manifest;
+2. stops the stack and creates a consistent backup (PostgreSQL `pg_dump` plus
+   every installation-owned volume, secrets, env and manifest);
+3. validates that every new image is digest-pinned;
+4. pulls the pinned images;
+5. updates the dashboard, waits for health and verifies dashboard-to-Core
+   connectivity;
+6. updates Agent services, waits for health and checks the full required set;
+7. records the new release and backup.
+
+On a failure before any container is recreated, the previous env files are
+restored. Once a container has used a new image, the command stops and reports
+the failed step; run `nopeus rollback` to restore the previous image set. A
+database migration is **not** rolled back by image rollback. Restoring the
+matching backup is required for a schema downgrade.
+
+`backup` stops both projects so SQLite and workspace volumes are quiescent,
+runs a transactionally consistent PostgreSQL dump, archives every labelled
+volume, copies secrets/env/manifest and writes `backup.json` with SHA-256 hashes.
+It restarts the stack if it was running. Local backups are **not encrypted**;
+encrypt or restrict them before moving them off-host. Automated restore is not
+implemented in this slice.
+
+`uninstall` (normal) removes containers, installation-owned networks, the host
+updater, its firewall rule and the launcher. It keeps data volumes, secrets,
+the install root, local backups and images. Reinstall with the same root to
+reuse them.
+
+`uninstall --purge` additionally removes data volumes, secrets, local backups,
+the install root and the pinned image references. It requires the exact phrase
+`DELETE NOPEUS` (interactive or `--confirm "DELETE NOPEUS"`).
+
+Neither mode removes:
+
+- external DNS records;
+- a shared Coolify/Traefik/Caddy configuration;
+- backups copied off the host;
+- provider-side logs, model account data or Nightmail records;
+- remote Agent nodes.
+
+Both commands are idempotent and only touch resources labelled with the two
+recorded Compose projects. Volumes outside the manifest/project prefix and
+unrelated launchers/units are left alone.
+
+## Release manifest
+
+Schema: `unified/release-manifest.example.json` (also the current
+`unified/release-manifest.json`).
+
+```json
+{
+  "schema": "nopeus.release-manifest/v1",
+  "schema_version": 1,
+  "release": "2026.12.04-pilot",
+  "compatibility": {
+    "min_installer": "1.0.0",
+    "agent_api": "v1",
+    "notes": []
+  },
+  "sequence": ["dashboard", "agent"],
+  "images": {
+    "dashboard": "ghcr.io/...@sha256:...",
+    "agent_core": "ghcr.io/...@sha256:..."
+  }
+}
+```
+
+The CLI rejects tags instead of digests, unknown image keys and unknown schema
+versions. Updates are compatible only when `min_installer` is satisfied and
+`agent_api` matches the recorded installation API.
+
+Resolution order for `nopeus update --check` / `nopeus update`:
+
+1. `--manifest URL_OR_LOCAL_FILE`
+2. `NOPEUS_RELEASE_MANIFEST_FILE`
+3. `NOPEUS_RELEASE_MANIFEST_URL`
+4. `release_manifest_url` recorded in `installation.json`
+5. `https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json`
+
+The installer records the URL supplied with `--release-manifest-url` or
+`NOPEUS_RELEASE_MANIFEST_URL`.
+
+## Host updater
+
+The dashboard never receives the Docker socket. `nopeus-updater.service` is a
+systemd service running as root with `NoNewPrivileges`, a read-only system,
+an empty capability bounding set and write access only to the install root.
+
+- URL: `http://host.docker.internal:18775`
+- Auth: `Authorization: Bearer <secrets/updater-token>`
+- Bind: loopback plus the detected Docker bridge gateway, never `0.0.0.0`
+- Firewall: when UFW is active, the installer adds one rule allowing only the
+  dashboard bridge subnet to reach the bridge gateway on the updater port. The
+  rule is recorded in `installation.json` and removed by `nopeus uninstall`.
+  Hosts using another firewall must allow that same narrow path or the
+  dashboard will report updates as unavailable.
+- Audit: `<install-root>/updater-audit.log`, one JSON line per request/result,
+  no token
+- Endpoints: `GET /v1/status`, `POST /v1/check`, `POST /v1/update`,
+  `GET /v1/jobs/{job_id}`, `POST /v1/jobs/{job_id}/rollback`
+- The update endpoint accepts only `{}` or `{"confirm": true}`; no shell,
+  Compose file, service name, URL, image or path is accepted from the caller.
+- One update/rollback at a time; a second request returns `409`.
+- Jobs are persisted as JSON so a restart can mark incomplete jobs failed.
+- The service refuses to start if the token is missing, not mode `0600`, or if
+  a non-loopback bind is not a local Docker bridge address.
+
+The dashboard image in this release (`pilot-20261204-admin`) already contains the
+server-side updater client and the administrator Applications and Settings →
+Updates pages. The installer passes the URL and token as
+`BUSINESS_UPDATER_URL` / `BUSINESS_UPDATER_TOKEN`; the browser never receives
+the token.
+
+## Tests
+
+The unified tests use fake Docker commands and do not start containers. The
+Compose template test renders files with Compose but does not use the daemon.
+
+```sh
+bash test/run-unified-tests.sh
+```
+
+Individual:
+
+```sh
+bash test/unified-manifest.test.sh
+bash test/unified-install.test.sh
+bash test/unified-uninstall.test.sh
+bash test/unified-updater.test.sh
+```
+
+Coverage:
+
+- manifest parsing, release comparison, compatibility rejection, digest
+  validation, unknown image rejection;
+- `update --check` makes no Docker calls and writes nothing;
+- installer dry-run, help, managed-vs-unrelated launcher refusal;
+- rendered Compose has no Agent host ports, one loopback dashboard port,
+  digest-pinned images, `no-new-privileges`, and no Docker socket;
+- uninstall plan, confirmation refusal, keep-data behavior, exact purge phrase,
+  idempotency, and non-removal of unrelated volumes;
+- updater auth, body allowlist, arbitrary-path rejection, 409 busy behavior,
+  job steps, audit without token, and refusal of `0.0.0.0`.
+
+## Production-ready in this slice
+
+- Two-project install with digest-pinned images and one loopback dashboard port.
+- Secret generation/reuse, mode `0600`, setup-code seeding into the dashboard
+  volume, and no secret printing except the setup code.
+- Private Agent network and dashboard Core access plus outbound egress.
+- `nopeus` launcher/alias safety and systemd host updater with narrow API.
+- Lifecycle `status`, `update --check`, `update`, `backup`, `uninstall`,
+  `uninstall --purge`, secret/backup preservation semantics, idempotency.
+- Release manifest validation and image rollback for a failed update.
+- Shell tests above, run successfully in this workspace.
+
+## Known gaps / not production-complete
+
+- **DNS/TLS/reverse proxy:** not installed. The dashboard is loopback by
+  default; employee access needs an operator-managed authenticated TLS proxy.
+  `--public-url` only records the origin for OAuth callbacks.
+- **Restore:** not automated. Backups are local and unencrypted. Restore must
+  be tested on an isolated deployment; vault secret, Agent token, database and
+  volumes must be restored together.
+- **Database downgrade:** `nopeus rollback` restores images only. A schema
+  downgrade requires restoring the matching backup.
+- **Split deployment:** dashboard-only against an existing Agent is not part of
+  this installer (the Compose template is the base for it, but no CLI path).
+- **Arm64:** first slice is x86-64 only.
+- **Release manifest publishing:** `nopeus update --check` defaults to
+  `https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json`.
+  That URL only works after `unified/release-manifest.json` is published on
+  `main`. Until then use `--manifest <local-file>` or
+  `NOPEUS_RELEASE_MANIFEST_FILE`.
+- **Remote assets:** the installer and Compose templates downloaded by
+  `curl | bash` come from the repository's `main` branch. Product images are
+  digest-pinned, but installer asset bytes are not independently checksummed.
+  Run from a reviewed checkout for the strongest supply-chain posture.
+- **Desktop profile:** optional and not automatically included in `update` when
+  the profile was not already running.
+- **Updater step detail:** job steps are coarse; backup/pull/dashboard/agent/
+  health progress is reported, but sub-step progress and a tested end-to-end
+  fleet rollout are not implemented.
+- **Multi-node:** no fleet placement or node orchestration. One host owns one
+  dashboard and one Agent project group.
+- **Channel ingress:** the channel gateway has no public webhook port. Outbound
+  polling can work; public Slack/Teams/WhatsApp webhooks need a separately
+  designed ingress path.
+- **Backup scope:** volumes are archived while the stack is stopped. The
+  PostgreSQL dump is the authoritative database artifact; the `pg-data` volume
+  is also archived for operational completeness. There is no incremental or
+  off-host backup schedule.
+- **Systemd:** the updater requires root and systemd. Non-root installs disable
+  it; the dashboard then shows updates as unavailable.

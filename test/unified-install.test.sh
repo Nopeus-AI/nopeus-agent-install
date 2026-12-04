@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=unified-fixture.sh
+source "$repo/test/unified-fixture.sh"
+
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+real_docker="$(command -v docker || true)"
+mkdir -p "$work/bin"
+cat >"$work/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "$FAKE_DOCKER_LOG"
+case "$*" in
+  "compose version") printf 'Docker Compose version v2.39.0\n' ;;
+  "info") printf 'Server Version: test\n' ;;
+  "info --format {{.OSType}}") printf 'linux\n' ;;
+  "info --format {{.Architecture}}") printf 'x86_64\n' ;;
+  ps\ -aq\ --filter\ *) exit 0 ;;
+  volume\ inspect\ *) exit 1 ;;
+  network\ inspect\ *) exit 1 ;;
+  *) exit 0 ;;
+esac
+EOF
+chmod +x "$work/bin/docker"
+export PATH="$work/bin:$PATH"
+export FAKE_DOCKER_LOG="$work/docker.log"
+port="$(free_port)"
+
+# help works without touching Docker
+"$repo/unified/install.sh" --help >"$work/help.out"
+grep -Fq 'Usage: sudo bash unified/install.sh' "$work/help.out"
+
+# A repair must read existing secrets, not silently rotate them.
+install_root="$work/secret-root"
+mkdir -p "$install_root/secrets"
+printf 'existing-secret-value\n' >"$install_root/secrets/agent-token"
+chmod 600 "$install_root/secrets/agent-token"
+eval "$(sed -n '/^read_secret()/,/^}/p' "$repo/unified/install.sh")"
+[[ "$(read_secret agent-token)" == 'existing-secret-value' ]] || {
+  echo 'read_secret did not return the existing secret' >&2
+  exit 1
+}
+unset install_root
+
+# dry run plans the install and writes nothing
+root="$work/not-created"
+bin="$work/launchers"
+mkdir -p "$bin"
+: >"$FAKE_DOCKER_LOG"
+NOPEUS_INSTALL_ROOT="$root" NOPEUS_BIN_DIR="$bin" NOPEUS_SKIP_SYSTEMD=1 \
+  "$repo/unified/install.sh" --dry-run --no-updater \
+  --agent-project nopeus-test-agent-dry --business-project nopeus-test-biz-dry \
+  --port "$port" >"$work/dry.out"
+grep -Fq 'Nopeus unified installer dry run' "$work/dry.out"
+grep -Fq 'Dashboard URL:' "$work/dry.out"
+grep -Fq 'Host updater:       disabled' "$work/dry.out"
+[[ ! -e "$root" ]] || { echo 'dry run created the install root' >&2; exit 1; }
+if grep -Eq 'compose .* (up|create|pull|down)|volume rm|image rm' "$FAKE_DOCKER_LOG"; then
+  echo 'dry run issued a mutating Docker command' >&2
+  cat "$FAKE_DOCKER_LOG" >&2
+  exit 1
+fi
+
+# a managed launcher can be replaced
+printf '#!/usr/bin/env bash\n# Nopeus unified managed launcher\n' >"$bin/nopeus"
+chmod +x "$bin/nopeus"
+NOPEUS_INSTALL_ROOT="$root" NOPEUS_BIN_DIR="$bin" NOPEUS_SKIP_SYSTEMD=1 \
+  "$repo/unified/install.sh" --dry-run --no-updater \
+  --agent-project nopeus-test-agent-dry --business-project nopeus-test-biz-dry \
+  --port "$port" >"$work/managed.out"
+grep -Fq 'Existing install:   fresh' "$work/managed.out"
+
+# an unrelated launcher is refused
+printf '#!/bin/sh\necho unrelated\n' >"$bin/nopeus"
+chmod +x "$bin/nopeus"
+if NOPEUS_INSTALL_ROOT="$root" NOPEUS_BIN_DIR="$bin" NOPEUS_SKIP_SYSTEMD=1 \
+  "$repo/unified/install.sh" --dry-run --no-updater \
+  --agent-project nopeus-test-agent-dry --business-project nopeus-test-biz-dry \
+  --port "$port" >"$work/refuse.out" 2>&1; then
+  echo 'unrelated launcher was accepted' >&2
+  exit 1
+fi
+grep -Fq 'Refusing to replace unrelated command' "$work/refuse.out"
+
+# a partial installer-owned root is recoverable; an unrelated non-empty root is not
+bin2="$work/launchers2"
+mkdir -p "$bin2"
+printf '#!/usr/bin/env bash\n# Nopeus unified managed launcher\n' >"$bin2/nopeus"
+chmod +x "$bin2/nopeus"
+partial="$work/partial"
+mkdir -p "$partial"
+printf '# Nopeus unified installation\n' >"$partial/.nopeus-managed"
+NOPEUS_INSTALL_ROOT="$partial" NOPEUS_BIN_DIR="$bin2" NOPEUS_SKIP_SYSTEMD=1 \
+  "$repo/unified/install.sh" --dry-run --no-updater \
+  --agent-project nopeus-test-agent-dry --business-project nopeus-test-biz-dry \
+  --port "$port" >"$work/partial.out"
+grep -Fq 'repair a partial install' "$work/partial.out"
+
+unrelated="$work/unrelated"
+mkdir -p "$unrelated"
+printf 'not ours\n' >"$unrelated/notes.txt"
+if NOPEUS_INSTALL_ROOT="$unrelated" NOPEUS_BIN_DIR="$bin2" NOPEUS_SKIP_SYSTEMD=1 \
+  "$repo/unified/install.sh" --dry-run --no-updater \
+  --agent-project nopeus-test-agent-dry --business-project nopeus-test-biz-dry \
+  --port "$port" >"$work/unrelated.out" 2>&1; then
+  echo 'unrelated non-empty install root was accepted' >&2
+  exit 1
+fi
+grep -Fq 'Refusing to install into non-empty unrelated directory' "$work/unrelated.out"
+
+# Compose templates render with pinned images, private Agent services and one
+# loopback dashboard port. This uses the Compose binary but not the daemon.
+if [[ -n "$real_docker" ]] && "$real_docker" compose version >/dev/null 2>&1; then
+  envdir="$work/env"
+  mkdir -p "$envdir"
+  cat >"$envdir/agent.env" <<'EOF'
+NOPEUS_AGENT_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+NOPEUS_VAULT_SECRET=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+POSTGRES_PASSWORD=cccccccccccccccccccccccc
+POSTGRES_DB=nopeus_agent
+POSTGRES_USER=nopeus
+CHANNEL_AUTH_TOKEN=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+CHANNEL_AUTH_URL=http://dashboard:8080/api/internal/channel-authorize
+EOF
+  cat >"$envdir/business.env" <<'EOF'
+NOPEUS_IMAGE_DASHBOARD=ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9480a234cd25c1801cbefa44e2d9547a5647311d4770cd23b5274ee53cb14c5f
+NOPEUS_AGENT_NETWORK=nopeus-agent-v1_internal
+BUSINESS_AGENT_URL=http://core:4000
+BUSINESS_AGENT_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+BUSINESS_CHANNEL_AUTH_TOKEN=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+BUSINESS_PUBLIC_URL=https://dash.example.com
+BUSINESS_COOKIE_SECURE=1
+BUSINESS_BIND_ADDRESS=127.0.0.1
+BUSINESS_BIND_PORT=8080
+BUSINESS_UPDATER_URL=http://host.docker.internal:18775
+BUSINESS_UPDATER_TOKEN=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+NOPEUS_UPDATER_HOST=172.18.0.1
+EOF
+  "$real_docker" compose --env-file "$envdir/agent.env" -f "$repo/unified/compose.agent.yaml" config --format json >"$work/agent.json"
+  "$real_docker" compose --env-file "$envdir/business.env" -f "$repo/unified/compose.business.yaml" config --format json >"$work/business.json"
+  python3 - "$work/agent.json" "$work/business.json" <<'PY'
+import json, sys
+agent = json.load(open(sys.argv[1]))
+business = json.load(open(sys.argv[2]))
+for name, service in agent['services'].items():
+    assert not service.get('ports'), f'Agent service {name} publishes a host port'
+    assert '@sha256:' in service['image'], f'Agent service {name} is not digest-pinned'
+for name in ('postgres', 'sandbox', 'browser-pool', 'channel-gateway', 'media', 'core'):
+    assert name in agent['services'], name
+    assert any(opt == 'no-new-privileges:true' for opt in agent['services'][name].get('security_opt', [])), name
+dashboard = business['services']['dashboard']
+assert len(dashboard['ports']) == 1, dashboard['ports']
+assert dashboard['ports'][0]['host_ip'] == '127.0.0.1', dashboard['ports']
+assert set(dashboard['networks']) >= {'agent-internal', 'egress'}, dashboard['networks']
+assert '@sha256:' in dashboard['image'], dashboard['image']
+assert any(opt == 'no-new-privileges:true' for opt in dashboard.get('security_opt', []))
+assert not any('docker.sock' in str(volume) for volume in dashboard.get('volumes', []))
+assert any('host.docker.internal:172.18.0.1' in item or 'host.docker.internal=172.18.0.1' in item for item in dashboard.get('extra_hosts', []))
+print('compose template assertions passed')
+PY
+else
+  echo 'Docker Compose CLI not available; skipped template render assertions'
+fi
+
+echo 'unified installer tests passed'
