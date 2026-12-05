@@ -102,6 +102,7 @@ def run_setup_case(
     port_busy,
     proxy,
     confirms,
+    front_proxy=False,
 ):
     root = pathlib.Path(tempfile.mkdtemp())
     business = root / "business"
@@ -120,6 +121,7 @@ def run_setup_case(
     calls = {"caddy": False, "dashboard": False, "public_url": ""}
     cli.public_ip = lambda: "203.0.113.10"
     cli.resolve_domain = lambda domain: resolved
+    cli.wait_for_dns = lambda domain, address: (resolved, front_proxy)
     cli.port_available = lambda port: not port_busy
     cli.detect_coolify_traefik = lambda: (
         {
@@ -151,19 +153,50 @@ def run_setup_case(
 import contextlib
 import io
 
-# A DNS mismatch must pause before touching TLS, unless the operator confirms a
-# front proxy.
-result, root, state, calls = run_setup_case(
-    resolved=["198.51.100.20"], port_busy=True, proxy=False, confirms=[False]
-)
-assert result is False
-assert state["step"] == cli.SETUP_DOMAIN
-assert not calls["caddy"]
-assert not (root / "business" / "Caddyfile").exists()
+real_stdin = cli.sys.stdin
+cli.select.select = lambda read, write, error, timeout: ([], [], [])
+
+# DNS polling waits for the record to become correct without failing.
+sequence = iter([["198.51.100.20"], ["198.51.100.20"], ["203.0.113.10"]])
+cli.resolve_domain = lambda domain: next(sequence, ["203.0.113.10"])
+with contextlib.redirect_stdout(io.StringIO()) as output:
+    resolved, front_proxy = cli.wait_for_dns("dash.example.com", "203.0.113.10")
+assert resolved == ["203.0.113.10"]
+assert front_proxy is False
+assert "DNS now resolves to 203.0.113.10" in output.getvalue()
+
+# No DNS record yet: keep waiting, then continue when it appears.
+sequence = iter([[], [], ["203.0.113.10"]])
+cli.resolve_domain = lambda domain: next(sequence, ["203.0.113.10"])
+with contextlib.redirect_stdout(io.StringIO()):
+    resolved, front_proxy = cli.wait_for_dns("dash.example.com", "203.0.113.10")
+assert resolved == ["203.0.113.10"]
+assert front_proxy is False
+
+# An intentional front proxy is still supported while the poll is running.
+class ProxyInput:
+    def fileno(self):
+        return 0
+
+    def readline(self):
+        return "proxy\n"
+
+cli.resolve_domain = lambda domain: ["198.51.100.20"]
+cli.sys.stdin = ProxyInput()
+cli.select.select = lambda read, write, error, timeout: ([cli.sys.stdin], [], [])
+with contextlib.redirect_stdout(io.StringIO()):
+    resolved, front_proxy = cli.wait_for_dns("dash.example.com", "203.0.113.10")
+assert resolved == ["198.51.100.20"]
+assert front_proxy is True
+cli.sys.stdin = real_stdin
 
 # A confirmed front proxy can use the existing Coolify route.
 result, root, state, calls = run_setup_case(
-    resolved=["198.51.100.20"], port_busy=True, proxy=True, confirms=[True]
+    resolved=["198.51.100.20"],
+    port_busy=True,
+    proxy=True,
+    confirms=[],
+    front_proxy=True,
 )
 assert result is True
 assert state["completed"] is True
@@ -186,6 +219,15 @@ result, root, state, calls = run_setup_case(
 assert result is False
 assert state["step"] == cli.SETUP_DOMAIN
 assert not calls["caddy"]
+
+# A manually configured proxy can be used without a managed route.
+result, root, state, calls = run_setup_case(
+    resolved=["203.0.113.10"], port_busy=True, proxy=False, confirms=[True]
+)
+assert result is True
+assert calls["public_url"] == "https://dash.example.com"
+assert not calls["caddy"]
+assert not (root / "business" / "compose.proxy.yaml").exists()
 
 # Free ports use the managed Caddy proxy.
 result, root, state, calls = run_setup_case(
