@@ -134,7 +134,7 @@ while (($#)); do
   esac
 done
 
-for command in docker curl python3 sha256sum tar gzip sed awk grep od head mktemp realpath df find seq; do
+for command in docker curl python3 sha256sum tar gzip sed awk grep od head mktemp realpath df find seq timeout; do
   command -v "$command" >/dev/null 2>&1 || die "Required command missing: $command"
 done
 [[ "$(uname -s)" == Linux ]] || die 'The unified installer currently supports Linux only.'
@@ -1183,12 +1183,12 @@ note 'Starting the Business dashboard...'
 
 note 'Verifying dashboard-to-Core connectivity...'
 connectivity_script="import os,urllib.request;url=os.environ['BUSINESS_AGENT_URL'].rstrip('/')+'/v1/healthz';req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['BUSINESS_AGENT_TOKEN']});urllib.request.urlopen(req,timeout=5).read();print('ok')"
-if ! "${business_compose[@]}" exec -T dashboard python3 -c "$connectivity_script" >/dev/null; then
+if ! timeout 30 "${business_compose[@]}" exec -T dashboard python3 -c "$connectivity_script" >/dev/null; then
   die 'The dashboard is healthy but cannot reach Agent Core with the service token. Check the external Agent network attachment.'
 fi
 if [[ "$updater_enabled" == true ]]; then
   updater_check_script="import os,urllib.request;url=os.environ['BUSINESS_UPDATER_URL'].rstrip('/')+'/v1/status';req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['BUSINESS_UPDATER_TOKEN']});urllib.request.urlopen(req,timeout=5).read();print('ok')"
-  if ! "${business_compose[@]}" exec -T dashboard python3 -c "$updater_check_script" >/dev/null; then
+  if ! timeout 20 "${business_compose[@]}" exec -T dashboard python3 -c "$updater_check_script" >/dev/null; then
     warn 'The dashboard could not reach the host updater. Updates will show as unavailable. Check the bridge gateway and firewall.'
   else
     note 'Dashboard can reach the host updater.'
