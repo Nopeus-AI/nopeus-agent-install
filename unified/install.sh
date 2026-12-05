@@ -57,9 +57,9 @@ NOPEUS_AGENT_PROJECT, NOPEUS_BUSINESS_PROJECT, NOPEUS_RELEASE_MANIFEST_URL,
 NOPEUS_UPDATER_PORT, NOPEUS_NO_UPDATER, NOPEUS_NO_TUI, NOPEUS_ASSET_BASE_URL,
 NOPEUS_SYSTEMD_DIR, NOPEUS_SKIP_SYSTEMD.
 
-The installer does not configure DNS or TLS. Put an authenticated TLS reverse
-proxy in front of the loopback dashboard for employee access, and set
---public-url to the HTTPS origin.
+After installing, the guided setup asks for the dashboard domain, checks DNS
+and starts a managed Caddy TLS proxy. Use --no-tui to skip it and place your
+own authenticated TLS reverse proxy in front of the loopback dashboard.
 HELP
 }
 
