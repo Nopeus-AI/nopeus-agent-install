@@ -31,6 +31,23 @@ port="$(free_port)"
 "$repo/unified/install.sh" --help >"$work/help.out"
 grep -Fq 'Usage: sudo bash unified/install.sh' "$work/help.out"
 
+# Under `curl | bash` the installer itself is on stdin. A Docker exec that
+# inherits stdin drains the remaining script and ends the run with success
+# before the launcher, summary and setup wizard. Keep stdin detached.
+mapfile -t unguarded_exec < <(
+  grep -nE '(^|[[:space:]])exec[[:space:]]+-T([[:space:]]|$)' "$repo/unified/install.sh" \
+    | grep -v '</dev/null' || true
+)
+if ((${#unguarded_exec[@]})); then
+  echo 'Docker exec inherits the installer stdin; add </dev/null:' >&2
+  printf '  %s\n' "${unguarded_exec[@]}" >&2
+  exit 1
+fi
+grep -Fq '"$install_root/nopeus" setup </dev/tty' "$repo/unified/install.sh" || {
+  echo 'the installer does not attach the setup wizard to the terminal' >&2
+  exit 1
+}
+
 # A repair must read existing secrets, not silently rotate them.
 install_root="$work/secret-root"
 mkdir -p "$install_root/secrets"
