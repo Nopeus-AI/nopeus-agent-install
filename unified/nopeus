@@ -18,7 +18,6 @@ import hashlib
 import json
 import os
 import re
-import select
 import shutil
 import socket
 import subprocess
@@ -1162,7 +1161,7 @@ def dns_ready(resolved: list[str], address: str) -> bool:
 
 
 def wait_for_dns(domain: str, address: str) -> tuple[list[str], bool]:
-    """Keep checking until the domain points here, or the operator picks a proxy."""
+    """Wait for the operator to add or correct the record, then check once."""
     resolved = resolve_domain(domain)
     if dns_ready(resolved, address):
         return resolved, False
@@ -1177,12 +1176,22 @@ def wait_for_dns(domain: str, address: str) -> tuple[list[str], bool]:
         print(f"DNS for {domain} resolves to {', '.join(resolved)}.")
     print("Create or update this record at your DNS provider:")
     print(f"  A     {domain}    {address or '<server public IP>'}")
-    print("Nopeus is checking every 5 seconds. Leave this terminal open; it")
-    print("continues automatically when the record is visible.")
-    if address:
-        print("If the current address is a front proxy, type 'proxy' and press Enter.")
-    last_status = time.monotonic()
+    print("DNS changes can take a minute to propagate.")
     while True:
+        if address:
+            answer = setup_input(
+                "Updated the record? Press Enter to check, or type 'proxy' if "
+                f"{', '.join(resolved) or 'that address'} is a front proxy",
+                "yes",
+            )
+        else:
+            answer = setup_input("Updated the record? Press Enter to check", "yes")
+        answer = answer.strip().lower()
+        if address and answer in {"proxy", "p", "front", "front-proxy"}:
+            return resolved, True
+        if answer not in {"", "y", "yes", "updated", "done"}:
+            print("Okay. Confirm when the record is updated.")
+            continue
         resolved = resolve_domain(domain)
         if dns_ready(resolved, address):
             if address:
@@ -1190,34 +1199,15 @@ def wait_for_dns(domain: str, address: str) -> tuple[list[str], bool]:
             else:
                 print(f"DNS now resolves to {', '.join(resolved)}.")
             return resolved, False
-        now = time.monotonic()
-        if now - last_status >= 30:
-            if resolved and address:
-                print(
-                    f"Still waiting for {domain} to resolve to {address} "
-                    f"(currently {', '.join(resolved)})."
-                )
-            elif resolved:
-                print(f"Still waiting for {domain} to resolve.")
-            else:
-                print(f"Still waiting for DNS for {domain}.")
-            last_status = now
-        try:
-            readable, _, _ = select.select([sys.stdin], [], [], 5)
-        except (OSError, ValueError):
-            readable = []
-        if not readable:
-            continue
-        line = sys.stdin.readline()
-        if line == "":
-            raise NopeusError(
-                "Setup input ended. Run `sudo nopeus setup` in a terminal to resume."
+        if resolved and address:
+            print(
+                f"Not updated yet: {domain} resolves to {', '.join(resolved)}, "
+                f"not {address}."
             )
-        answer = line.strip().lower()
-        if answer in {"proxy", "p", "front", "front-proxy", "y", "yes"} and address:
-            return resolved, True
-        if answer:
-            print("Type 'proxy' for a front proxy, or press Enter to check DNS again.")
+        elif resolved:
+            print(f"{domain} resolves to {', '.join(resolved)}.")
+        else:
+            print(f"Not updated yet: DNS for {domain} is not visible.")
 
 
 def local_api(port: int, method: str, path: str, timeout: int = 20) -> tuple[int, dict]:

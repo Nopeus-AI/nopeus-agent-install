@@ -153,42 +153,42 @@ def run_setup_case(
 import contextlib
 import io
 
-real_stdin = cli.sys.stdin
-cli.select.select = lambda read, write, error, timeout: ([], [], [])
-
-# DNS polling waits for the record to become correct without failing.
-sequence = iter([["198.51.100.20"], ["198.51.100.20"], ["203.0.113.10"]])
-cli.resolve_domain = lambda domain: next(sequence, ["203.0.113.10"])
+# DNS waits for an explicit confirmation, then checks exactly once.
+sequence = iter([["198.51.100.20"], ["203.0.113.10"]])
+cli.resolve_domain = lambda domain: next(sequence)
+cli.setup_input = lambda label, default="": "yes"
 with contextlib.redirect_stdout(io.StringIO()) as output:
     resolved, front_proxy = cli.wait_for_dns("dash.example.com", "203.0.113.10")
 assert resolved == ["203.0.113.10"]
 assert front_proxy is False
 assert "DNS now resolves to 203.0.113.10" in output.getvalue()
 
-# No DNS record yet: keep waiting, then continue when it appears.
-sequence = iter([[], [], ["203.0.113.10"]])
-cli.resolve_domain = lambda domain: next(sequence, ["203.0.113.10"])
+# A missing record also waits for confirmation.
+sequence = iter([[], ["203.0.113.10"]])
+cli.resolve_domain = lambda domain: next(sequence)
+cli.setup_input = lambda label, default="": "yes"
 with contextlib.redirect_stdout(io.StringIO()):
     resolved, front_proxy = cli.wait_for_dns("dash.example.com", "203.0.113.10")
 assert resolved == ["203.0.113.10"]
 assert front_proxy is False
 
-# An intentional front proxy is still supported while the poll is running.
-class ProxyInput:
-    def fileno(self):
-        return 0
+# A check that is still wrong reports it and asks again.
+sequence = iter([["198.51.100.20"], ["198.51.100.20"], ["203.0.113.10"]])
+answers = iter(["yes", "yes"])
+cli.resolve_domain = lambda domain: next(sequence)
+cli.setup_input = lambda label, default="": next(answers)
+with contextlib.redirect_stdout(io.StringIO()) as output:
+    resolved, front_proxy = cli.wait_for_dns("dash.example.com", "203.0.113.10")
+assert resolved == ["203.0.113.10"]
+assert "Not updated yet" in output.getvalue()
 
-    def readline(self):
-        return "proxy\n"
-
+# An intentional front proxy is still supported at the confirmation prompt.
 cli.resolve_domain = lambda domain: ["198.51.100.20"]
-cli.sys.stdin = ProxyInput()
-cli.select.select = lambda read, write, error, timeout: ([cli.sys.stdin], [], [])
+cli.setup_input = lambda label, default="": "proxy"
 with contextlib.redirect_stdout(io.StringIO()):
     resolved, front_proxy = cli.wait_for_dns("dash.example.com", "203.0.113.10")
 assert resolved == ["198.51.100.20"]
 assert front_proxy is True
-cli.sys.stdin = real_stdin
 
 # A confirmed front proxy can use the existing Coolify route.
 result, root, state, calls = run_setup_case(
