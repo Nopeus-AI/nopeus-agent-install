@@ -137,7 +137,7 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 
 | Component | Image |
 | --- | --- |
-| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9480a234...` (`pilot-20261204-admin`) |
+| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:46192ac6...` (`pilot-20261205-onboarding`) |
 | Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:abd19096...` (`business-review-candidate`) |
 | sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:38606910...` |
 | browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:d70e53f7...` |
@@ -234,7 +234,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.04-pilot",
+  "release": "2026.12.05-pilot",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
@@ -288,11 +288,11 @@ an empty capability bounding set and write access only to the install root.
 - The service refuses to start if the token is missing, not mode `0600`, or if
   a non-loopback bind is not a local Docker bridge address.
 
-The dashboard image in this release (`pilot-20261204-admin`) already contains the
-server-side updater client and the administrator Applications and Settings →
-Updates pages. The installer passes the URL and token as
-`BUSINESS_UPDATER_URL` / `BUSINESS_UPDATER_TOKEN`; the browser never receives
-the token.
+The dashboard image in this release (`pilot-20261205-onboarding`) contains the
+two-step company/account onboarding, email logins, the server-side updater
+client and the administrator Applications and Settings → Updates pages. The
+installer passes the URL and token as `BUSINESS_UPDATER_URL` /
+`BUSINESS_UPDATER_TOKEN`; the browser never receives the token.
 
 ## Tests
 
