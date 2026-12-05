@@ -454,8 +454,11 @@ def collect_status(root: Path, inst: dict) -> dict:
                 rows[(layer, item["service"])] = item
         except NopeusError as exc:
             failures.append(str(exc))
+    business_required = list(REQUIRED_BUSINESS_SERVICES)
+    if (Path(inst["business"]["compose"]).parent / "Caddyfile").is_file():
+        business_required.append("caddy")
     required = [("agent", name) for name in REQUIRED_AGENT_SERVICES] + [
-        ("business", name) for name in REQUIRED_BUSINESS_SERVICES
+        ("business", name) for name in business_required
     ]
     services: list[dict] = []
     ok = not failures
