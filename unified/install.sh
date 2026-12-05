@@ -834,6 +834,10 @@ pull_images() {
   note 'Pulling digest-pinned images...'
   local agent_compose=(docker compose --env-file "$install_root/agent/.env" -p "$agent_project" -f "$install_root/agent/compose.yaml")
   local business_compose=(docker compose --env-file "$install_root/business/.env" -p "$business_project" -f "$install_root/business/compose.yaml")
+  if [[ -f "$install_root/business/compose.proxy.yaml" ]] && \
+     head -n 1 "$install_root/business/compose.proxy.yaml" | grep -Fq '# Nopeus managed existing-proxy override'; then
+    business_compose+=(-f "$install_root/business/compose.proxy.yaml")
+  fi
   if ! "${agent_compose[@]}" pull; then
     cat >&2 <<'PULL_ERROR'
 Could not pull the pinned Agent images from GHCR.
@@ -851,6 +855,10 @@ pull_images
 
 agent_compose=(docker compose --env-file "$install_root/agent/.env" -p "$agent_project" -f "$install_root/agent/compose.yaml")
 business_compose=(docker compose --env-file "$install_root/business/.env" -p "$business_project" -f "$install_root/business/compose.yaml")
+if [[ -f "$install_root/business/compose.proxy.yaml" ]] && \
+   head -n 1 "$install_root/business/compose.proxy.yaml" | grep -Fq '# Nopeus managed existing-proxy override'; then
+  business_compose+=(-f "$install_root/business/compose.proxy.yaml")
+fi
 
 note 'Starting Agent Core, PostgreSQL and capability services...'
 "${agent_compose[@]}" up -d --wait --wait-timeout 900 --no-build \
@@ -1065,6 +1073,8 @@ data = {
 }
 if previous.get('last_update'):
     data['last_update'] = previous['last_update']
+if isinstance(previous.get('proxy'), dict):
+    data['proxy'] = previous['proxy']
 directory = os.path.dirname(path)
 descriptor, temporary = tempfile.mkstemp(prefix='.installation.', dir=directory)
 try:

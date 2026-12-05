@@ -39,6 +39,7 @@ for bad in ("", "https://bad domain", "https://dash.example.com/path", "http://"
 state = cli.default_setup()
 assert state["step"] == cli.SETUP_DOMAIN and state["completed"] is False
 
+import json
 import pathlib
 import tempfile
 
@@ -49,6 +50,151 @@ cli.write_caddyfile(inst, "dash.example.com")
 text = (root / "business" / "Caddyfile").read_text()
 assert "reverse_proxy dashboard:8080" in text
 assert text.startswith("# Nopeus managed TLS proxy")
+
+# Coolify Traefik integration writes only managed files and keeps the
+# dashboard on loopback while giving Traefik a shared-network alias.
+business = root / "business"
+business.mkdir(exist_ok=True)
+dynamic = root / "dynamic"
+dynamic.mkdir()
+inst = {
+    "business": {
+        "compose": str(business / "compose.yaml"),
+        "env": str(business / ".env"),
+        "project": "nopeus-business",
+    }
+}
+proxy = cli.configure_existing_proxy(
+    root,
+    inst,
+    "dash.example.com",
+    {
+        "container": "coolify-proxy",
+        "network": "coolify",
+        "dynamic_dir": dynamic,
+        "resolver": "letsencrypt",
+    },
+)
+route_path = pathlib.Path(proxy["dynamic_config"])
+route_text = route_path.read_text()
+assert route_text.startswith("# Nopeus managed existing-proxy route")
+route = json.loads(route_text.split("\n", 1)[1])
+router = route["http"]["routers"][proxy["router"]]
+assert router["rule"] == "Host(`dash.example.com`)"
+assert router["tls"]["certResolver"] == "letsencrypt"
+service = route["http"]["services"][proxy["service"]]
+assert service["loadBalancer"]["servers"][0]["url"].endswith(":8080")
+override = pathlib.Path(proxy["compose_override"]).read_text()
+assert override.startswith("# Nopeus managed existing-proxy override")
+assert "external: true" in override
+assert 'name: "coolify"' in override
+command = cli.compose_command(inst, "business", "up", "-d", "dashboard")
+assert str(proxy["compose_override"]) in command
+cli.remove_existing_proxy(root, inst)
+assert not route_path.exists()
+assert not pathlib.Path(proxy["compose_override"]).exists()
+assert "proxy" not in inst
+
+# Exercise the setup decision tree without Docker or a real DNS lookup.
+def run_setup_case(
+    *,
+    resolved,
+    port_busy,
+    proxy,
+    confirms,
+):
+    root = pathlib.Path(tempfile.mkdtemp())
+    business = root / "business"
+    business.mkdir()
+    dynamic = root / "dynamic"
+    dynamic.mkdir()
+    inst = {
+        "business": {
+            "compose": str(business / "compose.yaml"),
+            "env": str(business / ".env"),
+            "project": "nopeus-business",
+        },
+        "dashboard": {"port": 8081, "public_url": ""},
+    }
+    state = cli.default_setup()
+    calls = {"caddy": False, "dashboard": False, "public_url": ""}
+    cli.public_ip = lambda: "203.0.113.10"
+    cli.resolve_domain = lambda domain: resolved
+    cli.port_available = lambda port: not port_busy
+    cli.detect_coolify_traefik = lambda: (
+        {
+            "container": "coolify-proxy",
+            "network": "coolify",
+            "dynamic_dir": dynamic,
+            "resolver": "letsencrypt",
+        }
+        if proxy
+        else None
+    )
+    cli.ensure_dashboard = lambda inst: calls.__setitem__("dashboard", True)
+    cli.start_caddy = lambda inst: calls.__setitem__("caddy", True)
+    cli.verify_https = lambda url, attempts=36: True
+
+    def fake_set_public_url(root, inst, url):
+        inst["dashboard"]["public_url"] = url
+        calls["public_url"] = url
+
+    cli.set_public_url = fake_set_public_url
+    cli.setup_input = lambda label, default="": "dash.example.com"
+    answers = iter(confirms)
+    cli.setup_confirm = lambda label, default=False: next(answers, default)
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = cli.setup_domain(root, inst, state)
+    return result, root, state, calls
+
+
+import contextlib
+import io
+
+# A DNS mismatch must pause before touching TLS, unless the operator confirms a
+# front proxy.
+result, root, state, calls = run_setup_case(
+    resolved=["198.51.100.20"], port_busy=True, proxy=False, confirms=[False]
+)
+assert result is False
+assert state["step"] == cli.SETUP_DOMAIN
+assert not calls["caddy"]
+assert not (root / "business" / "Caddyfile").exists()
+
+# A confirmed front proxy can use the existing Coolify route.
+result, root, state, calls = run_setup_case(
+    resolved=["198.51.100.20"], port_busy=True, proxy=True, confirms=[True]
+)
+assert result is True
+assert state["completed"] is True
+assert (root / "business" / "compose.proxy.yaml").is_file()
+assert (root / "dynamic" / "nopeus-nopeus-business.yaml").is_file()
+assert calls["dashboard"] and calls["public_url"] == "https://dash.example.com"
+
+# A matching DNS record with Coolify on 80/443 uses Coolify automatically.
+result, root, state, calls = run_setup_case(
+    resolved=["203.0.113.10"], port_busy=True, proxy=True, confirms=[]
+)
+assert result is True
+assert (root / "dynamic" / "nopeus-nopeus-business.yaml").is_file()
+assert not calls["caddy"]
+
+# An unrecognized busy proxy pauses unless the operator says it is ready.
+result, root, state, calls = run_setup_case(
+    resolved=["203.0.113.10"], port_busy=True, proxy=False, confirms=[False]
+)
+assert result is False
+assert state["step"] == cli.SETUP_DOMAIN
+assert not calls["caddy"]
+
+# Free ports use the managed Caddy proxy.
+result, root, state, calls = run_setup_case(
+    resolved=["203.0.113.10"], port_busy=False, proxy=False, confirms=[]
+)
+assert result is True
+assert calls["caddy"]
+assert (root / "business" / "Caddyfile").is_file()
+assert not (root / "business" / "compose.proxy.yaml").exists()
 print("setup validation ok")
 PY
 

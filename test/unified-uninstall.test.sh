@@ -45,13 +45,35 @@ root="$work/root-dry"
 bin="$work/bin-dry"
 mkdir -p "$bin"
 write_unified_fixture "$root" "$bin" "$work/systemd-dry/nopeus-updater.service"
+proxy_route="$work/proxy-dynamic/nopeus-business.yaml"
+mkdir -p "$(dirname "$proxy_route")"
+printf '# Nopeus managed existing-proxy route; do not edit\n{}\n' >"$proxy_route"
+printf '# Nopeus managed existing-proxy override; do not edit\nservices: {}\n' >"$root/business/compose.proxy.yaml"
+python3 - "$root/installation.json" "$proxy_route" "$root/business/compose.proxy.yaml" <<'PY'
+import json, sys
+path, route, override = sys.argv[1:]
+data = json.load(open(path, encoding="utf-8"))
+data["proxy"] = {
+    "kind": "coolify-traefik",
+    "dynamic_config": route,
+    "compose_override": override,
+}
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(data, handle, indent=2, sort_keys=True)
+    handle.write("\n")
+PY
 : >"$FAKE_DOCKER_LOG"
 "$cli" --install-root "$root" uninstall --dry-run >"$work/dry.out"
 grep -Fq 'Nopeus uninstall plan' "$work/dry.out"
 grep -Fq 'nopeus-unified-test-agent' "$work/dry.out"
 grep -Fq 'Will keep' "$work/dry.out"
 grep -Fq 'Will remove' "$work/dry.out"
+grep -Fq 'Managed proxy files' "$work/dry.out"
 grep -Fq 'external DNS records' "$work/dry.out"
+[[ -f "$proxy_route" && -f "$root/business/compose.proxy.yaml" ]] || {
+  echo 'dry run removed managed proxy files' >&2
+  exit 1
+}
 if grep -Eq 'down |volume rm|image rm|rm -f ' "$FAKE_DOCKER_LOG"; then
   echo 'dry run issued a mutating Docker command' >&2
   cat "$FAKE_DOCKER_LOG" >&2
@@ -80,6 +102,10 @@ if grep -Fq 'volume rm' "$FAKE_DOCKER_LOG"; then echo 'normal uninstall called v
 if grep -Fq 'image rm' "$FAKE_DOCKER_LOG"; then echo 'normal uninstall removed images' >&2; exit 1; fi
 [[ ! -e "$bin/nopeus" && ! -e "$bin/nopeus-agent" ]] || { echo 'normal uninstall left launchers' >&2; exit 1; }
 [[ ! -e "$work/systemd-dry/nopeus-updater.service" ]] || { echo 'normal uninstall left updater unit' >&2; exit 1; }
+[[ ! -e "$proxy_route" && ! -e "$root/business/compose.proxy.yaml" ]] || {
+  echo 'normal uninstall left managed proxy files' >&2
+  exit 1
+}
 [[ -f "$root/installation.json" && -f "$root/secrets/agent-token" && -d "$root/backups" ]] || { echo 'normal uninstall deleted kept data' >&2; exit 1; }
 grep -Fq 'Data volumes, secrets, backups' "$work/normal.out"
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as _dt
+import errno
 import fcntl
 import hashlib
 import json
@@ -281,7 +282,7 @@ def run(
     *,
     timeout: int = 300,
     check: bool = False,
-    stdin=None,
+    stdin=subprocess.DEVNULL,
     stdout=None,
     cwd: Path | None = None,
 ) -> subprocess.CompletedProcess:
@@ -317,10 +318,14 @@ def compose_command(inst: dict, layer: str, *args: str) -> list[str]:
         "-f",
         section["compose"],
     ]
-    # Once the TLS Caddyfile exists, include the profiled Caddy service in
-    # status, stop, backup, update, down and volume cleanup.
-    if layer == "business" and (Path(section["compose"]).parent / "Caddyfile").is_file():
-        command.extend(["--profile", "tls"])
+    if layer == "business":
+        proxy_override = Path(section["compose"]).parent / "compose.proxy.yaml"
+        if proxy_override.is_file():
+            command.extend(["-f", str(proxy_override)])
+        # Once the TLS Caddyfile exists, include the profiled Caddy service in
+        # status, stop, backup, update, down and volume cleanup.
+        if (Path(section["compose"]).parent / "Caddyfile").is_file():
+            command.extend(["--profile", "tls"])
     command.extend(args)
     return command
 
@@ -1265,6 +1270,191 @@ def disable_caddy(inst: dict) -> None:
     path.unlink()
 
 
+def port_available(port: int) -> bool:
+    for family, address in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((address, port))
+        except OSError as exc:
+            if family == socket.AF_INET6 and exc.errno in {errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL}:
+                continue
+            return False
+        finally:
+            sock.close()
+    return True
+
+
+def detect_coolify_traefik() -> dict | None:
+    """Return the Coolify Traefik dynamic-config location, if it is usable."""
+    result = run(
+        ["docker", "ps", "--filter", "label=coolify.proxy=true", "--format", "{{.Names}}"],
+        timeout=30,
+    )
+    if result.returncode != 0:
+        return None
+    for name in (line.strip() for line in result.stdout.splitlines()):
+        if not name:
+            continue
+        inspected = run(["docker", "inspect", name], timeout=30)
+        if inspected.returncode != 0:
+            continue
+        try:
+            data = json.loads(inspected.stdout)[0]
+        except (ValueError, IndexError, TypeError):
+            continue
+        labels = (data.get("Config") or {}).get("Labels") or {}
+        if labels.get("coolify.proxy") != "true":
+            continue
+        command = " ".join(str(part) for part in ((data.get("Config") or {}).get("Cmd") or []))
+        directory_match = re.search(
+            r"--providers\.file\.directory(?:=|\s+)([^\s]+)", command
+        )
+        resolver_match = re.search(
+            r"--certificatesresolvers\.([A-Za-z0-9_-]+)\.acme", command
+        )
+        if not directory_match or not resolver_match:
+            continue
+        if not re.search(r"--providers\.file\.watch(?:=|\s+)true", command):
+            continue
+        container_dynamic = directory_match.group(1).rstrip("/")
+        dynamic_dir = None
+        for mount in data.get("Mounts") or []:
+            destination = str(mount.get("Destination") or "").rstrip("/")
+            source = mount.get("Source")
+            if not destination or not source:
+                continue
+            if container_dynamic == destination or container_dynamic.startswith(destination + "/"):
+                relative = container_dynamic[len(destination):].lstrip("/")
+                candidate = Path(str(source)) / relative
+                if candidate.is_dir():
+                    dynamic_dir = candidate
+                break
+        if dynamic_dir is None or not os.access(dynamic_dir, os.W_OK):
+            continue
+        networks = list(((data.get("NetworkSettings") or {}).get("Networks") or {}).keys())
+        networks = [value for value in networks if value not in {"host", "none"}]
+        if not networks:
+            continue
+        network = "coolify" if "coolify" in networks else sorted(networks)[0]
+        return {
+            "container": name,
+            "network": network,
+            "dynamic_dir": dynamic_dir,
+            "resolver": resolver_match.group(1),
+        }
+    return None
+
+
+def proxy_slug(project: str) -> str:
+    slug = re.sub(r"[^a-z0-9-]+", "-", project.lower()).strip("-")
+    return (slug or "nopeus")[:48]
+
+
+def configure_existing_proxy(root: Path, inst: dict, domain: str, proxy: dict) -> dict:
+    """Route a domain through the existing Coolify Traefik instance."""
+    slug = f"nopeus-{proxy_slug(inst['business']['project'])}"
+    alias = f"nopeus-dashboard-{proxy_slug(inst['business']['project'])}"[:63]
+    service = f"{slug}-dashboard"
+    middleware = f"{slug}-redirect"
+    route_path = Path(proxy["dynamic_dir"]) / f"{slug}.yaml"
+    override_path = Path(inst["business"]["compose"]).parent / "compose.proxy.yaml"
+    route = {
+        "http": {
+            "routers": {
+                f"{slug}-https": {
+                    "rule": f"Host(`{domain}`)",
+                    "entryPoints": ["https"],
+                    "service": service,
+                    "priority": 22000,
+                    "tls": {"certResolver": proxy["resolver"]},
+                },
+                f"{slug}-http": {
+                    "rule": f"Host(`{domain}`)",
+                    "entryPoints": ["http"],
+                    "service": service,
+                    "priority": 22000,
+                    "middlewares": [middleware],
+                },
+            },
+            "services": {
+                service: {
+                    "loadBalancer": {
+                        "servers": [{"url": f"http://{alias}:8080"}],
+                    }
+                }
+            },
+            "middlewares": {
+                middleware: {
+                    "redirectScheme": {"scheme": "https", "permanent": True}
+                }
+            },
+        }
+    }
+    atomic_write(
+        route_path,
+        "# Nopeus managed existing-proxy route; do not edit\n"
+        + json.dumps(route, indent=2, sort_keys=True)
+        + "\n",
+        0o644,
+    )
+    override = (
+        "# Nopeus managed existing-proxy override; do not edit\n"
+        "services:\n"
+        "  dashboard:\n"
+        "    networks:\n"
+        "      existing-proxy:\n"
+        "        aliases:\n"
+        f"          - {json.dumps(alias)}\n"
+        "networks:\n"
+        "  existing-proxy:\n"
+        "    external: true\n"
+        f"    name: {json.dumps(proxy['network'])}\n"
+    )
+    atomic_write(override_path, override, 0o600)
+    inst["proxy"] = {
+        "kind": "coolify-traefik",
+        "container": proxy["container"],
+        "network": proxy["network"],
+        "dynamic_config": str(route_path),
+        "compose_override": str(override_path),
+        "router": f"{slug}-https",
+        "service": service,
+        "alias": alias,
+        "domain": domain,
+    }
+    save_installation(root, inst)
+    return inst["proxy"]
+
+
+def remove_existing_proxy(root: Path, inst: dict) -> None:
+    proxy = inst.get("proxy")
+    if not isinstance(proxy, dict):
+        return
+    for key, marker in (
+        ("dynamic_config", "# Nopeus managed existing-proxy route"),
+        ("compose_override", "# Nopeus managed existing-proxy override"),
+    ):
+        value = proxy.get(key)
+        if not isinstance(value, str):
+            continue
+        path = Path(value)
+        if path.is_symlink():
+            warn(f"Leaving symlinked proxy file in place: {path}")
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if not text.startswith(marker):
+            warn(f"Leaving unrecognized proxy file in place: {path}")
+            continue
+        with contextlib.suppress(OSError):
+            path.unlink()
+    inst.pop("proxy", None)
+    save_installation(root, inst)
+
+
 def start_caddy(inst: dict) -> None:
     result = run(
         compose_command(
@@ -1364,6 +1554,7 @@ def setup_domain(root: Path, inst: dict, state: dict) -> bool:
     if raw.strip() == "-":
         raw = ""
     if not raw:
+        remove_existing_proxy(root, inst)
         disable_caddy(inst)
         set_public_url(root, inst, "")
         state.update(
@@ -1409,29 +1600,177 @@ def setup_domain(root: Path, inst: dict, state: dict) -> bool:
             return False
     if address and address not in resolved:
         print(
-            f"Warning: {domain} resolves to {', '.join(resolved)}, not {address}. "
-            "If you use a CDN or proxy, make sure it forwards ports 80 and 443."
+            f"DNS for {domain} resolves to {', '.join(resolved)}, but this server is {address}."
         )
+        print("A front proxy or CDN in front of this server must forward ports 80 and 443 here.")
+        if not setup_confirm(
+            f"Use {', '.join(resolved)} as a front proxy for this server?", False
+        ):
+            state.update(
+                {
+                    "step": SETUP_DOMAIN,
+                    "domain": domain,
+                    "public_url": "",
+                    "completed": False,
+                }
+            )
+            save_setup(root, state)
+            print(
+                f"Setup paused before TLS. Point the A record for {domain} at {address}, "
+                "or configure that front proxy to forward to this server, then run "
+                "`sudo nopeus setup` again."
+            )
+            return False
 
-    print(f"DNS resolves to {', '.join(resolved)}. Starting the TLS proxy...")
+    port = int(inst["dashboard"]["port"])
+    ports_busy = not (port_available(80) and port_available(443))
+    proxy = detect_coolify_traefik() if ports_busy else None
+    if proxy is not None:
+        print()
+        print(
+            f"Ports 80 and 443 are used by {proxy['container']}. "
+            "Adding a managed route through the existing Coolify Traefik proxy..."
+        )
+        try:
+            # A previous Caddy attempt may have left a Caddyfile and a failed
+            # container behind; do not let the tls profile interfere.
+            disable_caddy(inst)
+            configure_existing_proxy(root, inst, domain, proxy)
+            ensure_dashboard(inst)
+        except (NopeusError, OSError) as exc:
+            state.update(
+                {
+                    "step": SETUP_DOMAIN,
+                    "domain": domain,
+                    "public_url": "",
+                    "completed": False,
+                }
+            )
+            save_setup(root, state)
+            print(f"Could not configure the existing proxy: {exc}")
+            print("Run `sudo nopeus setup` again after resolving the error.")
+            return False
+        print(f"Waiting for https://{domain}/healthz through Coolify...")
+        if not verify_https(public_url):
+            state.update(
+                {
+                    "step": SETUP_DOMAIN,
+                    "domain": domain,
+                    "public_url": "",
+                    "completed": False,
+                }
+            )
+            save_setup(root, state)
+            print(
+                "The Coolify route was added, but the public HTTPS address did not answer."
+            )
+            print(
+                "Check that DNS points at this server, that ports 80 and 443 reach it, "
+                f"and that {proxy['container']} is healthy. Then run `sudo nopeus setup` again."
+            )
+            print(f"Logs: docker logs --tail 50 {proxy['container']}")
+            return False
+        set_public_url(root, inst, public_url)
+        if not verify_https(public_url, attempts=12):
+            state.update(
+                {
+                    "step": SETUP_DOMAIN,
+                    "domain": domain,
+                    "public_url": public_url,
+                    "completed": False,
+                }
+            )
+            save_setup(root, state)
+            print("The dashboard did not answer through the new HTTPS address.")
+            return False
+        state.update(
+            {
+                "step": SETUP_DONE,
+                "domain": domain,
+                "public_url": public_url,
+                "completed": True,
+            }
+        )
+        save_setup(root, state)
+        print(f"TLS is ready at {public_url}.")
+        return True
+
+    if ports_busy:
+        print()
+        print("Ports 80 and 443 are already in use, and no supported Coolify Traefik proxy was found.")
+        print(f"The dashboard is available at http://127.0.0.1:{port} on this server.")
+        print(
+            f"Configure the existing proxy to forward https://{domain} to "
+            f"http://127.0.0.1:{port}, with a valid TLS certificate."
+        )
+        if setup_confirm("Is the existing proxy already forwarding this domain?", False):
+            remove_existing_proxy(root, inst)
+            disable_caddy(inst)
+            set_public_url(root, inst, public_url)
+            if not verify_https(public_url):
+                state.update(
+                    {
+                        "step": SETUP_DOMAIN,
+                        "domain": domain,
+                        "public_url": public_url,
+                        "completed": False,
+                    }
+                )
+                save_setup(root, state)
+                print(
+                    "The domain did not answer through the existing proxy. Check DNS, "
+                    "the proxy route and its certificate, then run `sudo nopeus setup` again."
+                )
+                return False
+            state.update(
+                {
+                    "step": SETUP_DONE,
+                    "domain": domain,
+                    "public_url": public_url,
+                    "completed": True,
+                }
+            )
+            save_setup(root, state)
+            print(f"TLS is ready at {public_url}.")
+            return True
+        state.update(
+            {
+                "step": SETUP_DOMAIN,
+                "domain": domain,
+                "public_url": "",
+                "completed": False,
+            }
+        )
+        save_setup(root, state)
+        print(
+            "Setup paused before HTTPS. Configure the proxy, then run "
+            "`sudo nopeus setup` again."
+        )
+        return False
+
+    remove_existing_proxy(root, inst)
+    print(f"DNS resolves to {', '.join(resolved)}. Starting the managed TLS proxy...")
     write_caddyfile(inst, domain)
     try:
         start_caddy(inst)
     except NopeusError as exc:
-        print(str(exc))
-        print(
-            "If another TLS proxy already serves this domain and forwards to "
-            f"127.0.0.1:{int(inst['dashboard']['port'])}, you can use it instead."
+        state.update(
+            {
+                "step": SETUP_DOMAIN,
+                "domain": domain,
+                "public_url": "",
+                "completed": False,
+            }
         )
-        if not setup_confirm("Use an existing TLS proxy for this domain?", False):
-            save_setup(root, state)
-            print("Setup paused before HTTPS. Run `sudo nopeus setup` to retry.")
-            return False
-        # Do not leave the profiled Caddy service enabled when the operator
-        # already has a proxy on 80/443; otherwise a later compose restart
-        # would try to bind those ports again.
-        disable_caddy(inst)
-        print("Using the existing TLS proxy.")
+        save_setup(root, state)
+        print(str(exc))
+        print("The managed TLS proxy could not start. Run `sudo nopeus setup` to retry.")
+        print(
+            "Logs: sudo docker compose -p "
+            + inst["business"]["project"]
+            + " logs caddy"
+        )
+        return False
     print(f"Waiting for https://{domain}/healthz ...")
     if not verify_https(public_url):
         state.update(
@@ -1772,6 +2111,7 @@ def collect_uninstall_plan(root: Path, inst: dict) -> dict:
         "images": [],
         "launchers": [],
         "unit": [],
+        "proxy": [],
     }
     for layer in ("agent", "business"):
         project = inst[layer]["project"]
@@ -1818,6 +2158,12 @@ def collect_uninstall_plan(root: Path, inst: dict) -> dict:
     unit = inst.get("updater", {}).get("unit_path")
     if isinstance(unit, str) and managed_unit(unit, root):
         plan["unit"].append(unit)
+    proxy = inst.get("proxy")
+    if isinstance(proxy, dict):
+        for key in ("dynamic_config", "compose_override"):
+            value = proxy.get(key)
+            if isinstance(value, str) and Path(value).is_file():
+                plan["proxy"].append(value)
     return plan
 
 
@@ -1834,6 +2180,8 @@ def print_uninstall_plan(root: Path, inst: dict, plan: dict, purge: bool) -> Non
         print(f"  Launchers: {', '.join(plan['launchers'])}")
     if plan["unit"]:
         print(f"  Host updater: {', '.join(plan['unit'])}")
+    if plan["proxy"]:
+        print(f"  Managed proxy files: {', '.join(plan['proxy'])}")
     if purge:
         print(f"  Data volumes ({len(plan['volumes'])}): {', '.join(plan['volumes']) or 'none'}")
         print(f"  Pinned images ({len(plan['images'])}): {', '.join(plan['images']) or 'none'}")
@@ -1854,7 +2202,7 @@ def print_uninstall_plan(root: Path, inst: dict, plan: dict, purge: bool) -> Non
         print(f"  Images: {len(plan['images'])} pinned references remain in the Docker cache")
     print()
     print("Not removed by this command:")
-    print("  external DNS records; a shared Traefik/Coolify/Caddy configuration;")
+    print("  external DNS records; unrelated Traefik/Coolify/Caddy routes;")
     print("  backups copied off this host; provider-side logs or model account data;")
     print("  remote Agent nodes.")
 
@@ -1952,6 +2300,7 @@ def command_uninstall(args, root: Path) -> int:
     if args.dry_run:
         return 0
     confirm_uninstall(args.purge, args)
+    remove_existing_proxy(root, inst)
     remove_updater(inst, plan)
     for layer in ("business", "agent"):
         if compose_files_exist(inst, layer):
