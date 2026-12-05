@@ -30,9 +30,16 @@ The default is a loopback-only dashboard:
 http://127.0.0.1:8080
 ```
 
-Use `--domain` to record the intended public origin, and `--public-url` for the
-exact HTTPS origin used by OAuth callbacks. The installer still binds the
-dashboard to loopback. Put an authenticated TLS reverse proxy in front of it.
+After the stack is healthy, the installer opens a guided setup in the terminal.
+It asks only for the dashboard domain. It shows the exact DNS record, waits for
+the record to resolve, starts the bundled Caddy TLS proxy, verifies HTTPS, and
+prints a one-time link to the web onboarding. The browser handles the company
+and administrator setup.
+
+Leave the domain blank to keep the dashboard on loopback and use an SSH tunnel.
+If ports 80/443 already belong to another proxy, the wizard offers to use that
+proxy instead of starting Caddy. Run `sudo nopeus setup` later to resume or
+`sudo nopeus setup --reconfigure` to change the domain.
 
 Dry run:
 
@@ -75,6 +82,8 @@ host
   media         (internal + egress)              |   (OAuth, Nightmail,
   core          (internal + egress)              |    providers, updater)
   desktop       (optional profile)               |
+                                                  +-- caddy:80/443 (optional TLS)
+                                                  |     -> dashboard:8080
                                              agent-internal (external)
                                                  |
                                                  +-- core:4000
@@ -132,8 +141,9 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 | media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:902626e2...` |
 | desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d2d626c8...` |
 | backup (profile) | `ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:97bf1433...` |
+| Caddy (TLS profile) | `caddy:2-alpine@sha256:003a9780...` |
 
-PostgreSQL is also pinned by digest. The installer repairs an existing
+PostgreSQL and Caddy are also pinned by digest. The installer repairs an existing
 installation; it deliberately does **not** upgrade images on re-run. Use
 `nopeus update` for upgrades so a backup, compatibility check and health gate
 run first.
@@ -141,6 +151,8 @@ run first.
 ## Lifecycle commands
 
 ```sh
+sudo nopeus setup
+sudo nopeus setup --reconfigure
 sudo nopeus status
 sudo nopeus update --check
 sudo nopeus update
@@ -149,6 +161,11 @@ sudo nopeus uninstall
 sudo nopeus uninstall --purge
 sudo nopeus rollback --yes
 ```
+
+`setup` is the guided first-run flow. It stores its progress in
+`<install-root>/setup.json`; if DNS or HTTPS is not ready, run the same install
+command or `sudo nopeus setup` again and it resumes at the domain step. The
+browser onboarding link includes the one-time setup code, so keep it private.
 
 `status` reports required service state/health, release, image digests, the
 PostgreSQL health and the channel/media connector services. Per-employee app
@@ -295,6 +312,8 @@ Coverage:
 
 - manifest parsing, release comparison, compatibility rejection, digest
   validation, unknown image rejection;
+- guided setup is terminal-only, validates domains, writes the managed
+  Caddyfile, and does not write state when it cannot prompt;
 - `update --check` makes no Docker calls and writes nothing;
 - installer dry-run, help, managed-vs-unrelated launcher refusal;
 - rendered Compose has no Agent host ports, one loopback dashboard port,
@@ -318,9 +337,11 @@ Coverage:
 
 ## Known gaps / not production-complete
 
-- **DNS/TLS/reverse proxy:** not installed. The dashboard is loopback by
-  default; employee access needs an operator-managed authenticated TLS proxy.
-  `--public-url` only records the origin for OAuth callbacks.
+- **DNS/TLS:** the guided setup creates the Caddy TLS proxy when ports 80/443
+  are free and the domain resolves to the host. It does not create the DNS
+  record at your provider; it shows the record and waits for it. If another
+  proxy already owns 80/443, the wizard offers to use it. Without a domain the
+  dashboard stays on loopback for an SSH tunnel.
 - **Restore:** not automated. Backups are local and unencrypted. Restore must
   be tested on an isolated deployment; vault secret, Agent token, database and
   volumes must be restored together.

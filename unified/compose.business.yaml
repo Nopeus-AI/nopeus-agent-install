@@ -50,8 +50,31 @@ services:
       start_period: 30s
       retries: 10
 
+  caddy:
+    profiles: [tls]
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    init: true
+    depends_on:
+      dashboard:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - egress
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   dashboard-data:
+  caddy-data:
+  caddy-config:
 
 networks:
   # Existing network created by the Agent Compose project. The dashboard must

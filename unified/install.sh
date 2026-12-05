@@ -47,14 +47,15 @@ Options:
   --updater-port PORT          host updater port (default 18775)
   --no-updater                 do not install the host updater service
   --dry-run                    print the plan without changing the host
-  --yes                        accepted for unattended installs; installation is non-interactive
+  --no-tui                     do not open the guided setup wizard
+  --yes                        unattended: do not open the guided setup wizard
   --help, -h                   show this help
 
 Environment overrides mirror the options: NOPEUS_DOMAIN, NOPEUS_PUBLIC_URL,
 NOPEUS_BIND_ADDRESS, NOPEUS_DASHBOARD_PORT, NOPEUS_INSTALL_ROOT, NOPEUS_BIN_DIR,
 NOPEUS_AGENT_PROJECT, NOPEUS_BUSINESS_PROJECT, NOPEUS_RELEASE_MANIFEST_URL,
-NOPEUS_UPDATER_PORT, NOPEUS_NO_UPDATER, NOPEUS_ASSET_BASE_URL, NOPEUS_SYSTEMD_DIR,
-NOPEUS_SKIP_SYSTEMD.
+NOPEUS_UPDATER_PORT, NOPEUS_NO_UPDATER, NOPEUS_NO_TUI, NOPEUS_ASSET_BASE_URL,
+NOPEUS_SYSTEMD_DIR, NOPEUS_SKIP_SYSTEMD.
 
 The installer does not configure DNS or TLS. Put an authenticated TLS reverse
 proxy in front of the loopback dashboard for employee access, and set
@@ -94,7 +95,9 @@ updater_port="${NOPEUS_UPDATER_PORT:-18775}"
 asset_base="${NOPEUS_ASSET_BASE_URL:-$DEFAULT_ASSET_BASE}"
 asset_base="${asset_base%/}"
 updater_enabled=true
+tui_enabled=true
 [[ "${NOPEUS_NO_UPDATER:-0}" == 1 ]] && updater_enabled=false
+[[ "${NOPEUS_NO_TUI:-0}" == 1 ]] && tui_enabled=false
 systemd_dir="${NOPEUS_SYSTEMD_DIR:-/etc/systemd/system}"
 [[ "$systemd_dir" == /* ]] || die 'The systemd unit directory must be absolute.'
 [[ "$systemd_dir" != *[[:space:]]* ]] || die 'The systemd unit directory must not contain whitespace.'
@@ -104,7 +107,8 @@ while (($#)); do
   case "$1" in
     --help|-h) usage; exit 0 ;;
     --dry-run) dry_run=true; shift ;;
-    --yes|--non-interactive) shift ;;
+    --no-tui) tui_enabled=false; shift ;;
+    --yes|--non-interactive) tui_enabled=false; shift ;;
     --domain) [[ $# -ge 2 ]] || die '--domain requires a value'; domain="$2"; explicit[domain]=1; shift 2 ;;
     --domain=*) domain="${1#*=}"; explicit[domain]=1; shift ;;
     --public-url) [[ $# -ge 2 ]] || die '--public-url requires a value'; public_url="$2"; explicit[public_url]=1; shift 2 ;;
@@ -1186,8 +1190,10 @@ if [[ -n "$public_url" ]]; then
   if [[ "$public_url" != https://* ]]; then
     warn 'Public URL is not HTTPS. Secure cookies are disabled for this installation.'
   fi
+elif [[ "$tui_enabled" == true ]]; then
+  printf '  Public URL: set in the guided setup\n'
 else
-  printf '  Public URL: not set; use an SSH tunnel or --public-url behind a TLS proxy.\n'
+  printf '  Public URL: not set; run `nopeus setup` or use --public-url behind a TLS proxy.\n'
 fi
 printf '  Install:    %s\n' "$install_root"
 printf '  Updater:    %s\n' "$([[ "$updater_enabled" == true ]] && printf 'enabled on loopback and the Docker bridge' || printf 'disabled')"
@@ -1197,9 +1203,18 @@ printf '  nopeus update --check\n'
 printf '  nopeus update\n'
 printf '  nopeus backup [path]\n'
 printf '  nopeus uninstall [--purge]\n'
-printf '\nDNS and TLS are not configured by this installer. Only the dashboard has a host port,\n'
-printf 'and it is bound to %s by default. Agent Core, PostgreSQL, sandbox, browser,\n' "$bind_address"
-printf 'channel gateway and media have no host ports.\n'
+printf '\nOnly the dashboard has a host port, and it is bound to %s by default.\n' "$bind_address"
+printf 'Agent Core, PostgreSQL, sandbox, browser, channel gateway and media have no host ports.\n'
 if [[ ":$PATH:" != *":$bin_dir:"* ]]; then
   printf '\nAdd the launcher to PATH in this shell:\n  export PATH="%s:$PATH"\n' "$bin_dir"
+fi
+if [[ "$tui_enabled" == true ]] && { : </dev/tty; } 2>/dev/null; then
+  if [[ "$existing_install" == true ]]; then
+    printf '\nExisting installation detected. Starting the guided setup where it left off...\n'
+  else
+    printf '\nStarting the guided setup...\n'
+  fi
+  "$install_root/nopeus" setup </dev/tty || true
+elif [[ "$tui_enabled" == true ]]; then
+  printf '\nRun the guided setup in a terminal: sudo %s setup\n' "$launcher"
 fi
