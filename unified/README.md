@@ -30,6 +30,10 @@ The default is a loopback-only dashboard:
 http://127.0.0.1:8080
 ```
 
+If `8080` or the updater port is already in use, the installer automatically
+selects the next free port and prints the actual dashboard URL. No manual port
+choice is required.
+
 After the stack is healthy, the installer opens a guided setup in the terminal.
 It asks only for the dashboard domain. It shows the exact DNS record, waits for
 the record to resolve, starts the bundled Caddy TLS proxy, verifies HTTPS, and

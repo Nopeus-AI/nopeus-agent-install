@@ -464,6 +464,17 @@ finally:
 PY
 }
 
+next_free_port() {
+  local host="$1" start="$2" limit="${3:-200}" port
+  for ((port = start; port < start + limit && port <= 65535; port++)); do
+    if port_free "$host" "$port"; then
+      printf '%s\n' "$port"
+      return 0
+    fi
+  done
+  return 1
+}
+
 if [[ "$existing_install" == false && "$partial_install" == false ]]; then
   for project in "$agent_project" "$business_project"; do
     if [[ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$project" 2>/dev/null || true)" ]]; then
@@ -478,9 +489,23 @@ if [[ "$existing_install" == false && "$partial_install" == false ]]; then
   if docker network inspect "${agent_project}_internal" >/dev/null 2>&1; then
     die "Docker network '${agent_project}_internal' already exists outside this installation. Refusing to adopt it."
   fi
-  port_free "$bind_address" "$dashboard_port" || die "Dashboard port $bind_address:$dashboard_port is already in use."
-  if [[ "$updater_enabled" == true ]]; then
-    port_free "127.0.0.1" "$updater_port" || die "Updater port 127.0.0.1:$updater_port is already in use."
+  if ! port_free "$bind_address" "$dashboard_port"; then
+    old_dashboard_port="$dashboard_port"
+    replacement="$(next_free_port "$bind_address" "$((dashboard_port + 1))" 200 || true)"
+    [[ -n "$replacement" ]] || die "No free dashboard port found near $bind_address:$dashboard_port."
+    dashboard_port="$replacement"
+    warn "Dashboard port $bind_address:$old_dashboard_port is in use. Using $bind_address:$dashboard_port instead."
+    if [[ -n "$public_url" && "$public_url" == *":$old_dashboard_port"* ]]; then
+      public_url="${public_url//:$old_dashboard_port/:$dashboard_port}"
+      warn "Updated the public URL to use port $dashboard_port."
+    fi
+  fi
+  if [[ "$updater_enabled" == true ]] && ! port_free "127.0.0.1" "$updater_port"; then
+    old_updater_port="$updater_port"
+    replacement="$(next_free_port "127.0.0.1" "$((updater_port + 1))" 200 || true)"
+    [[ -n "$replacement" ]] || die "No free updater port found near 127.0.0.1:$updater_port."
+    updater_port="$replacement"
+    warn "Updater port 127.0.0.1:$old_updater_port is in use. Using 127.0.0.1:$updater_port instead."
   fi
 fi
 
