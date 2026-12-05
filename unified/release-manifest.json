@@ -1,10 +1,11 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.06-pilot",
-  "released_at": "2026-12-06T00:00:00Z",
+  "release": "2026.12.07-pilot",
+  "released_at": "2026-12-07T00:00:00Z",
   "channel": "pilot",
   "notes": [
+    "The Updates panel is cleaner, shows progress per step, and resumes after the dashboard restarts.",
     "The dashboard now has a Get started checklist, blocks chat until an AI provider is connected, and surfaces the Apps and People setup paths.",
     "Browser onboarding now asks for company details, then the administrator name, email and password. Existing username logins remain valid.",
     "First unified Agent Core + Business dashboard pilot release.",
@@ -23,7 +24,7 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:60aa01ded453818357a1c2f8b6d522103a685114628692e36ac7a85d0ed5d35a",
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:689ec7de046fbbd2727f928cf1078d7504b22f1577b5a86286d8fd395f19f057",
     "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:abd190961ce895c575a2597e901710b55d901b000e92a474ffa1b966327e5201",
     "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:38606910d2769bbe0824355e7bf613a30f036752c7e530a765d5496f23d7d2a1",
     "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:d70e53f76449ad13111425a7408b4d537c799b5b3304b5b592bf2d6236365977",
@@ -33,7 +34,7 @@
     "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:97bf143313135473175d3c215c9336d67373ef69d561fb9a23bac37777e9e421"
   },
   "tags": {
-    "dashboard": "pilot-20261206-getting-started",
+    "dashboard": "pilot-20261207-updates",
     "agent_core": "business-review-candidate"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
