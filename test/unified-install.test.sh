@@ -112,7 +112,15 @@ NOPEUS_INSTALL_ROOT="$partial" NOPEUS_BIN_DIR="$bin2" NOPEUS_SKIP_SYSTEMD=1 \
   "$repo/unified/install.sh" --dry-run --no-updater \
   --agent-project nopeus-test-agent-dry --business-project nopeus-test-biz-dry \
   --port "$port" >"$work/partial.out"
-grep -Fq 'repair a partial install' "$work/partial.out"
+grep -Fq 'Existing install:   repair a partial install' "$work/partial.out"
+
+# An existing install reuses its manifest and reports the exact plan.
+existing="$work/existing"
+existing_bin="$work/existing-bin"
+write_unified_fixture "$existing" "$existing_bin"
+NOPEUS_INSTALL_ROOT="$existing" NOPEUS_BIN_DIR="$existing_bin" NOPEUS_SKIP_SYSTEMD=1 \
+  "$repo/unified/install.sh" --dry-run --no-updater >"$work/existing.out"
+grep -Fq 'Existing install:   reuse recorded secrets and data' "$work/existing.out"
 
 unrelated="$work/unrelated"
 mkdir -p "$unrelated"

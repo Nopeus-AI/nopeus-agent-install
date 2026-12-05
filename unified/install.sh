@@ -534,6 +534,12 @@ if [[ "$bind_address" == "0.0.0.0" || "$bind_address" == "::" ]]; then
 fi
 
 if [[ "$dry_run" == true ]]; then
+  existing_label=fresh
+  if [[ "$existing_install" == true ]]; then
+    existing_label='reuse recorded secrets and data'
+  elif [[ "$partial_install" == true ]]; then
+    existing_label='repair a partial install'
+  fi
   note 'Nopeus unified installer dry run: no changes will be made.'
   note "  install root:       $install_root"
   note "  secrets:            $install_root/secrets (mode 0600)"
@@ -548,7 +554,7 @@ if [[ "$dry_run" == true ]]; then
   note "  Launcher:           $launcher"
   note "  Agent alias:        $([[ "$alias_safe" == true ]] && printf '%s' "$agent_alias" || printf '%s' 'skipped (unrelated file exists)')"
   note "  Host updater:       $([[ "$updater_enabled" == true ]] && printf '%s' "127.0.0.1 and Docker bridge gateway, port $updater_port" || printf '%s' 'disabled')"
-  note "  Existing install:   $([[ "$existing_install" == true ]] && printf '%s' 'reuse recorded secrets and data' || [[ "$partial_install" == true ]] && printf '%s' 'repair a partial install' || printf '%s' 'fresh')"
+  note "  Existing install:   $existing_label"
   note ''
   note 'No DNS or TLS proxy is installed. The dashboard stays on loopback unless --bind is changed.'
   exit 0
