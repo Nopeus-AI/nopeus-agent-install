@@ -1484,12 +1484,13 @@ def command_setup(args, root: Path) -> int:
         print("Nopeus guided setup needs a terminal. Run: sudo nopeus setup")
         return 2
     inst = load_installation(root)
+    setup_existed = setup_path(root).exists()
     state = load_setup(root)
     if args.reconfigure:
         state = default_setup()
         save_setup(root, state)
     existing_public_url = str(inst.get("dashboard", {}).get("public_url") or "")
-    if not args.reconfigure and not state.get("completed") and existing_public_url:
+    if not args.reconfigure and not setup_existed and not state.get("completed") and existing_public_url:
         # An operator supplied --public-url / --domain and an existing proxy.
         state.update(
             {
