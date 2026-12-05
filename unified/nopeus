@@ -1489,7 +1489,7 @@ def command_setup(args, root: Path) -> int:
         state = default_setup()
         save_setup(root, state)
     existing_public_url = str(inst.get("dashboard", {}).get("public_url") or "")
-    if not state.get("completed") and existing_public_url:
+    if not args.reconfigure and not state.get("completed") and existing_public_url:
         # An operator supplied --public-url / --domain and an existing proxy.
         state.update(
             {
