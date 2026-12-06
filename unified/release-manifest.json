@@ -1,10 +1,11 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.14-pilot",
-  "released_at": "2026-12-14T00:00:00Z",
+  "release": "2026.12.15-pilot",
+  "released_at": "2026-12-15T00:00:00Z",
   "channel": "pilot",
   "notes": [
+    "Fix email/WhatsApp proactive SignalEngine trigger creation (`deterministic_then_mini` CHECK compatibility + `mini_model` alias), mini-classifier OAuth/auto model route resolution (ChatGPT/Codex and scoped workspace model accounts), and IMAP polling cursor preservation until an active trigger routes incoming emails.",
     "Simplified Connect Email flow: enter your email address once to auto-detect Gmail/Google Workspace, Microsoft 365, Mango Mail, Yahoo, iCloud, Zoho, Fastmail, SRV, or Autoconfig IMAP/SMTP settings over STARTTLS port 587, prompt OAuth or App Password, and show red login errors directly below Email & Password before Advanced settings (collapsed by default).",
     "Company App Connections and @nopeus/app-sdk: connect customer-hosted HTTP/MCP adapters and company Google Drive with folder_ids and read-only boundaries, then grant users or groups.",
     "Proactive Work Items and Signal Ingestion: Gmail, Google Drive, Calendar, IMAP email, WhatsApp QR, and open app triggers triage incoming signals into an executive briefing and work queue.",
@@ -25,18 +26,18 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:31e8f8fc0725683f1623458bb298495754ae89b11e11549e9c8fa5f054c6a508",
-    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:54c35ec7ddeaf883c70416f6abe4e2fc5247f6ee323d96d5e08e1b119a48d55e",
-    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:7e3244eee2f93a432952aa6800ae806c4a068264622a30f11446b8ea4dad402f",
-    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:08b3969cdcc2e02dc1876be2d098628d8e0554ad056db4aa55c3bc8ab99ebdfe",
-    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:cce9ef5e0372536ec341c16bf83fd0262960702f87bae35135e77f0a2ff31a6e",
-    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:f66946317f79b2c871fea65f4ee3ea7243d4b59ae309c678ed1689be9fe25d7a",
-    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d6b36a460e925c867cf1c001b780137dd7ab04206a24acd70d92ba13da5f1476",
-    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:8a89d84165a8ae34320747a4146394761a677c5320ceadd15087771b948a8c30"
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2517f3d0bd6ee2167b4561925cd50e7a5adc9bd09f701640525f0ca5a59eedcb",
+    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:72d34a17242c28abd85273ddda63f3ecc6866a34b8a42e8ce8ff15f9d0288c16",
+    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:5222eee90f66ea0be312f6340a66678ec36e8839c1b4e4062f4e0c9eb8811f16",
+    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:93635626776b12dca7f02bb08a310fbb31b5035d6afb8f19508831e44577f4fd",
+    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:a16b22e0cd04cb925a4a39f3b838fa806582cfda31bf04cb2a6e08a34d0cc358",
+    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:c98579fa259d332292a9d4eb59941206a7512ec85718b4dba11d1e30568156cc",
+    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:776cdc7ea9841e97fb27e4d4128c30be6b068f0eec37111866a591f4ca3f08cd",
+    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:48d72ff57523e17b226c26d5ff868aa2607a6a0ed49af770a53689e8448293dd"
   },
   "tags": {
-    "dashboard": "a29cb8dab0260b26f2bb19a86003df8e26279612",
-    "agent_core": "c008fb30d5fb2fb98854f23486726c37d9077564"
+    "dashboard": "d45985ecc30347195a946d19828a55af6c0f1f47",
+    "agent_core": "e5315b85f130e70ee32bb9b8209be10c52dd2247"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
 }

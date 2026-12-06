@@ -22,7 +22,7 @@ services:
       - internal
 
   sandbox:
-    image: ${NOPEUS_IMAGE_SANDBOX:-ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:7e3244eee2f93a432952aa6800ae806c4a068264622a30f11446b8ea4dad402f}
+    image: ${NOPEUS_IMAGE_SANDBOX:-ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:5222eee90f66ea0be312f6340a66678ec36e8839c1b4e4062f4e0c9eb8811f16}
     restart: unless-stopped
     init: true
     environment:
@@ -45,7 +45,7 @@ services:
       - egress
 
   browser-pool:
-    image: ${NOPEUS_IMAGE_BROWSER_POOL:-ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:08b3969cdcc2e02dc1876be2d098628d8e0554ad056db4aa55c3bc8ab99ebdfe}
+    image: ${NOPEUS_IMAGE_BROWSER_POOL:-ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:93635626776b12dca7f02bb08a310fbb31b5035d6afb8f19508831e44577f4fd}
     restart: unless-stopped
     init: true
     environment:
@@ -69,7 +69,7 @@ services:
       - egress
 
   channel-gateway:
-    image: ${NOPEUS_IMAGE_CHANNEL_GATEWAY:-ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:cce9ef5e0372536ec341c16bf83fd0262960702f87bae35135e77f0a2ff31a6e}
+    image: ${NOPEUS_IMAGE_CHANNEL_GATEWAY:-ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:a16b22e0cd04cb925a4a39f3b838fa806582cfda31bf04cb2a6e08a34d0cc358}
     restart: unless-stopped
     init: true
     environment:
@@ -104,7 +104,7 @@ services:
       - egress
 
   media:
-    image: ${NOPEUS_IMAGE_MEDIA:-ghcr.io/nopeus-ai/nopeus-agent-media@sha256:f66946317f79b2c871fea65f4ee3ea7243d4b59ae309c678ed1689be9fe25d7a}
+    image: ${NOPEUS_IMAGE_MEDIA:-ghcr.io/nopeus-ai/nopeus-agent-media@sha256:c98579fa259d332292a9d4eb59941206a7512ec85718b4dba11d1e30568156cc}
     restart: unless-stopped
     init: true
     environment:
@@ -137,7 +137,7 @@ services:
 
   desktop:
     profiles: [desktop]
-    image: ${NOPEUS_IMAGE_DESKTOP:-ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d6b36a460e925c867cf1c001b780137dd7ab04206a24acd70d92ba13da5f1476}
+    image: ${NOPEUS_IMAGE_DESKTOP:-ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:776cdc7ea9841e97fb27e4d4128c30be6b068f0eec37111866a591f4ca3f08cd}
     restart: unless-stopped
     init: true
     environment:
@@ -159,7 +159,7 @@ services:
       - internal
 
   core:
-    image: ${NOPEUS_IMAGE_CORE:-ghcr.io/nopeus-ai/nopeus-agent-core@sha256:54c35ec7ddeaf883c70416f6abe4e2fc5247f6ee323d96d5e08e1b119a48d55e}
+    image: ${NOPEUS_IMAGE_CORE:-ghcr.io/nopeus-ai/nopeus-agent-core@sha256:72d34a17242c28abd85273ddda63f3ecc6866a34b8a42e8ce8ff15f9d0288c16}
     restart: unless-stopped
     init: true
     depends_on:
@@ -222,7 +222,7 @@ services:
 
   backup-worker:
     profiles: [maintenance]
-    image: ${NOPEUS_IMAGE_BACKUP:-ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:8a89d84165a8ae34320747a4146394761a677c5320ceadd15087771b948a8c30}
+    image: ${NOPEUS_IMAGE_BACKUP:-ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:48d72ff57523e17b226c26d5ff868aa2607a6a0ed49af770a53689e8448293dd}
     network_mode: none
     security_opt:
       - no-new-privileges:true
