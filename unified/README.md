@@ -138,13 +138,13 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 | Component | Image |
 | --- | --- |
 | dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2e5efc01...` (`128cbab2`) |
-| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:42267c5b...` (`7b0f798d`) |
-| sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:1846c226...` |
-| browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:fe18f68d...` |
-| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:be76c246...` |
-| media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:20232f9e...` |
-| desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:61186421...` |
-| backup (profile) | `ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:77af81f5...` |
+| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:45ad8626...` (`2e3fb914`) |
+| sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:ec497d7e...` |
+| browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:3de9f4e1...` |
+| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:0a3aab73...` |
+| media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:89a16512...` |
+| desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:88f94aa4...` |
+| backup (profile) | `ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:3e9710ba...` |
 | Caddy (TLS profile) | `caddy:2-alpine@sha256:003a9780...` |
 
 PostgreSQL and Caddy are also pinned by digest. The installer repairs an existing
@@ -234,7 +234,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.20-pilot",
+  "release": "2026.12.21-pilot",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
@@ -288,7 +288,7 @@ an empty capability bounding set and write access only to the install root.
 - The service refuses to start if the token is missing, not mode `0600`, or if
   a non-loopback bind is not a local Docker bridge address.
 
-The images in this release (`2026.12.20-pilot`) fix approval-gated WhatsApp QR sessions across gateway restarts (reconnecting `qr` routes when `read_only` is `false`, archiving trusted inbound Baileys messages into `SignalEngine` without HTTP 403 rejections under Business `authorizeActor`, adding bounded reconnect backoff on transient disconnects, and allowing explicit approved `whatsapp_send` deliveries through `channel-gateway`) while keeping the dark chrome sidebar (`⌘K` Search, channel health dots under `Apps`, live badges) and crisp light Home workspace (top KPI sparklines, halftone live agent backdrop, centered AI prompt composer + Recents menu, and quick action pills), hiding unconfigured OAuth sample app cards on Apps unless configured or connected; Agent Core and dashboard together resolve the
+The images in this release (`2026.12.21-pilot`) keep proactive `SignalEngine` tasks (`create_task` and `emit_card`) workspace-visible (`target_actor_id: null`) instead of hiding them under `signal-watcher`, build on approval-gated WhatsApp QR auto-reconnect across gateway restarts (`qr` routes reconnect even when `read_only` is `false`, archive/ingest trusted inbound Baileys messages into `SignalEngine` without HTTP 403 rejections under Business `authorizeActor`, use bounded reconnect backoff on transient disconnects, and allow explicit approved `whatsapp_send` deliveries through `channel-gateway`), and keep the dark chrome sidebar (`⌘K` Search, channel health dots under `Apps`, live badges) and crisp light Home workspace (top KPI sparklines, halftone live agent backdrop, centered AI prompt composer + Recents menu, and quick action pills), hiding unconfigured OAuth sample app cards on Apps unless configured or connected; Agent Core and dashboard together resolve the
 live WhatsApp Web version before QR pairing (preventing `405 Connection Failure` hangs
 on "Starting WhatsApp..."), skip OAuth `SignalPoller` checks for IMAP/SMTP mailbox triggers and channel routes,
 recursively decode nested multipart MIME email bodies and titles cleanly, and include
