@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 
-RELEASE_ID="${NOPEUS_RELEASE_ID:-2026.12.15-pilot}"
+RELEASE_ID="${NOPEUS_RELEASE_ID:-2026.12.16-pilot}"
 [[ "$RELEASE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { printf 'Invalid NOPEUS_RELEASE_ID.\n' >&2; exit 2; }
 INSTALLER_VERSION="1.0.0"
 AGENT_API="v1"
@@ -15,14 +15,14 @@ DEFAULT_ASSET_BASE='https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-ins
 # Digest-pinned images. Tags are kept only as operator-visible release labels.
 DASHBOARD_IMAGE='ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2517f3d0bd6ee2167b4561925cd50e7a5adc9bd09f701640525f0ca5a59eedcb'
 DASHBOARD_TAG='d45985ecc30347195a946d19828a55af6c0f1f47'
-CORE_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-core@sha256:72d34a17242c28abd85273ddda63f3ecc6866a34b8a42e8ce8ff15f9d0288c16'
-CORE_TAG='e5315b85f130e70ee32bb9b8209be10c52dd2247'
-SANDBOX_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:5222eee90f66ea0be312f6340a66678ec36e8839c1b4e4062f4e0c9eb8811f16'
-BROWSER_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:93635626776b12dca7f02bb08a310fbb31b5035d6afb8f19508831e44577f4fd'
-GATEWAY_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:a16b22e0cd04cb925a4a39f3b838fa806582cfda31bf04cb2a6e08a34d0cc358'
-MEDIA_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-media@sha256:c98579fa259d332292a9d4eb59941206a7512ec85718b4dba11d1e30568156cc'
-DESKTOP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:776cdc7ea9841e97fb27e4d4128c30be6b068f0eec37111866a591f4ca3f08cd'
-BACKUP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:48d72ff57523e17b226c26d5ff868aa2607a6a0ed49af770a53689e8448293dd'
+CORE_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-core@sha256:5f54fb17c7c317fb2a83bcb75e35dcad530d5e70e55f11c1e59e5a891c27d7a2'
+CORE_TAG='6ddc2d219c348342180e6147d49f0a6a52a37b39'
+SANDBOX_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:5532feeccb1c64e1e84f315c883b005ecf44682bc3d20daa721cd37dcf7f3afd'
+BROWSER_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:f5984a9465c488b36103a60a7194f69570078aaff7199351f0e408f2c3164110'
+GATEWAY_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:2620161822b3655e36125e8b69765e155d6cbe1b0ce385a263f95a2f3ee44585'
+MEDIA_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-media@sha256:c5299bb01c24654317c46fda3cf8d8719b305d28e03af5fae375e1b646406692'
+DESKTOP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d9a267f03e19525b7b5e311d5a2817e2cb6e50276bb24ec7f2580093c91e82a8'
+BACKUP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:fc9f8082718c3ad9ad5b835ece92033c09314401a805f76d6710bd2cf6a7553d'
 POSTGRES_IMAGE='postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71'
 
 usage() {
