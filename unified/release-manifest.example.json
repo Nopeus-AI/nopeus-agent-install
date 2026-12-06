@@ -1,10 +1,11 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.19-pilot",
-  "released_at": "2026-12-19T00:00:00Z",
+  "release": "2026.12.20-pilot",
+  "released_at": "2026-12-20T00:00:00Z",
   "channel": "pilot",
   "notes": [
+    "Fix approval-gated WhatsApp QR sessions and multi-day passive capture: reconnect WhatsApp QR routes on gateway restart even when read_only is false, ingest trusted inbound Baileys messages into proactive SignalEngine triggers under Business authorizeActor without HTTP 403 rejections, auto-reconnect paired sessions after transient disconnects, and allow explicit approved whatsapp_send replies through channel-gateway.",
     "Redesigned workspace shell & Home view: dark chrome sidebar with top Search (`⌘K` command palette), Action items/Automations badges, collapsible Threads & Spaces, bottom Apps section with live channel dots, crisp light Home canvas featuring live incoming messages/attention/completed/automation KPI sparklines, subtle animated halftone globe agent status corner, centered AI prompt box with Recents switcher, quick action pills, and white Action items cards.",
     "Hide unconfigured OAuth sample app cards (Google Workspace, Microsoft 365, Slack, HubSpot, GitHub, Linear, Notion) on the dashboard Apps page unless configured or connected, while keeping Email, WhatsApp, and Company/Custom apps immediately available.",
     "Fix WhatsApp QR pairing getting stuck on Starting WhatsApp: resolve the live WhatsApp Web version via fetchLatestWaWebVersion before connecting so WhatsApp does not reject with 405 Connection Failure, fail fast into an actionable error state instead of waiting indefinitely on unexpected socket closes, and clear the Starting WhatsApp spinner on pairing errors.",
@@ -31,17 +32,17 @@
   ],
   "images": {
     "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2e5efc0118cc29595edd6a3c8d68e6c53bc5825d190c79b61d57758163fa8b5c",
-    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:e8f230afb9a3eac5abf82f1710eb6aaa6d828281d1c1142a7eaefe00953f375c",
-    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:1684bd67e1d62b0e449ef324eff034b2c54c7e7b35a85dee4bc3dc83cd88c88d",
-    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:57bf426435a983d70f9ab119d33984ebe8616c8ecb28a9357ec0f0ac6b179a4d",
-    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:409b58d0f5c90a79353891e573a298f7b828dddfbd2c57d2bc3d68e649bdb9ba",
-    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:934842618b07daa3dc7647432db2518c18673fa8c49efdb0c8ef97b30012ad9c",
-    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:12117ec5cb6b6640bf703d7d49586fee37a241eaeefdde14982f364f7fd850e8",
-    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:5608639068b59e5fba80b351fb8497a9ac4827374f346159e199e9d865eb6fae"
+    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:42267c5b6d6f049ae230d7df310bbfe8b3ea40fc7819f094dbf4cd094906137d",
+    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:1846c2260acee07e7d54d90511c2c2056a072b21b6295437b1bf84f664edef36",
+    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:fe18f68d5ed710f46d386657aad5166ce2a09b77533f1b3cb8f0ab14eb738cd3",
+    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:be76c24632e53525dd693cf0ca3438a016fa46e16acbf48c0c8fcab11cad9968",
+    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:20232f9e92cec7613ef5d72d69573ca55fd7da0601dccd29294596487cbd8210",
+    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:61186421255dfb2d3988513e4bb446eb68bfac3754611f43e3ef04f2d6390835",
+    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:77af81f534c62cf0cd4a83922974455d5578e905eeafc0cea776b2752322d021"
   },
   "tags": {
     "dashboard": "128cbab2851115b674bf5774ec135b6e392dba79",
-    "agent_core": "7dc441c81d3f2cd3175454c59f2ea43f078789cf"
+    "agent_core": "7b0f798d62387dbe0980ebf9d55d9f0c4eeef88d"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
 }
