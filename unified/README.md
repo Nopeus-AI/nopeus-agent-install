@@ -137,7 +137,7 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 
 | Component | Image |
 | --- | --- |
-| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:f8945878...` (`02f989d5`) |
+| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:31e8f8fc...` (`a29cb8da`) |
 | Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:54c35ec7...` (`c008fb30`) |
 | sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:7e3244ee...` |
 | browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:08b3969c...` |
@@ -234,7 +234,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.13-pilot",
+  "release": "2026.12.14-pilot",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
@@ -288,8 +288,9 @@ an empty capability bounding set and write access only to the install root.
 - The service refuses to start if the token is missing, not mode `0600`, or if
   a non-loopback bind is not a local Docker bridge address.
 
-The dashboard and Agent Core images in this release (`2026.12.13-pilot`) contain
-the simplified Connect Email auto-discovery wizard (`@nopeus/app-sdk` + Company Apps,
+The dashboard and Agent Core images in this release (`2026.12.14-pilot`) contain
+the simplified Connect Email auto-discovery wizard (STARTTLS port 587 defaults, inline
+errors above collapsed Advanced settings, `@nopeus/app-sdk` + Company Apps,
 company Google Drive folder and read-only boundaries, proactive work items and signal
 ingestion across Gmail, Drive, Calendar, IMAP mail, and WhatsApp in read-only capture
 or approval-gated reply mode), unified `/api/agent/apps/health` visibility, plus the
