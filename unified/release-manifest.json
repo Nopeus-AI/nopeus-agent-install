@@ -1,15 +1,15 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.12-pilot",
-  "released_at": "2026-12-12T00:00:00Z",
+  "release": "2026.12.13-pilot",
+  "released_at": "2026-12-13T00:00:00Z",
   "channel": "pilot",
   "notes": [
+    "Simplified Connect Email flow: enter your email address once to auto-detect Gmail/Google Workspace, Microsoft 365, Mango Mail, Yahoo, iCloud, Zoho, Fastmail, SRV, or Autoconfig IMAP/SMTP settings, offer OAuth when configured, accept an App Password in one step, and keep host/port settings tucked inside Advanced settings (opening automatically on manual setup or connection errors).",
     "Company App Connections and @nopeus/app-sdk: connect customer-hosted HTTP/MCP adapters and company Google Drive with folder_ids and read-only boundaries, then grant users or groups.",
     "Proactive Work Items and Signal Ingestion: Gmail, Google Drive, Calendar, IMAP email, WhatsApp QR, and open app triggers triage incoming signals into an executive briefing and work queue.",
     "WhatsApp Read-Only & Approval Modes: keep WhatsApp capture read-only by default or toggle approval-gated replies with explicit confirmation and truthful reconnect health.",
-    "Apps Health & Setup UX: unified /api/agent/apps/health reconnect visibility, briefing filters, and Google Drive OAuth sharing without leaving Agent Core.",
-    "The home page opens on the work queue, with approvals, prepared drafts, and Right-Hand Automations rail."
+    "Apps Health & Setup UX: unified /api/agent/apps/health reconnect visibility, briefing filters, and Google Drive OAuth sharing without leaving Agent Core."
   ],
   "compatibility": {
     "min_installer": "1.0.0",
@@ -25,7 +25,7 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2d40e02d5a6fd8e774186fd5338e2cb8514e6744746b883102cb5dc5dad78bd9",
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:f89458782de8d9e0047c88faf7a3115511c2437c8bdad53cbffa065550b43ba6",
     "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:54c35ec7ddeaf883c70416f6abe4e2fc5247f6ee323d96d5e08e1b119a48d55e",
     "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:7e3244eee2f93a432952aa6800ae806c4a068264622a30f11446b8ea4dad402f",
     "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:08b3969cdcc2e02dc1876be2d098628d8e0554ad056db4aa55c3bc8ab99ebdfe",
@@ -35,7 +35,7 @@
     "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:8a89d84165a8ae34320747a4146394761a677c5320ceadd15087771b948a8c30"
   },
   "tags": {
-    "dashboard": "ed5b1999e3d4b5610de7bd21281d439c54a59fcd",
+    "dashboard": "02f989d564dbd845cf5904f3acabf81c288ab276",
     "agent_core": "c008fb30d5fb2fb98854f23486726c37d9077564"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"

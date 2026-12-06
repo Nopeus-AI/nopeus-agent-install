@@ -4,7 +4,7 @@
 # The only host port is the dashboard, bound to 127.0.0.1 by default.
 services:
   dashboard:
-    image: ${NOPEUS_IMAGE_DASHBOARD:-ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2d40e02d5a6fd8e774186fd5338e2cb8514e6744746b883102cb5dc5dad78bd9}
+    image: ${NOPEUS_IMAGE_DASHBOARD:-ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:f89458782de8d9e0047c88faf7a3115511c2437c8bdad53cbffa065550b43ba6}
     restart: unless-stopped
     init: true
     command: ["sh", "/app/business/core-entrypoint.sh"]
