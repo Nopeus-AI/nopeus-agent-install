@@ -137,14 +137,14 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 
 | Component | Image |
 | --- | --- |
-| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2517f3d0...` (`d45985ec`) |
-| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:5f54fb17...` (`6ddc2d21`) |
-| sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:5532feec...` |
-| browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:f5984a94...` |
-| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:26201618...` |
-| media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:c5299bb0...` |
-| desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d9a267f0...` |
-| backup (profile) | `ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:fc9f8082...` |
+| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:b2872a11...` (`1d605f87`) |
+| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:e8f230af...` (`7dc441c8`) |
+| sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:1684bd67...` |
+| browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:57bf4264...` |
+| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:409b58d0...` |
+| media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:93484261...` |
+| desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:12117ec5...` |
+| backup (profile) | `ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:56086390...` |
 | Caddy (TLS profile) | `caddy:2-alpine@sha256:003a9780...` |
 
 PostgreSQL and Caddy are also pinned by digest. The installer repairs an existing
@@ -234,7 +234,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.16-pilot",
+  "release": "2026.12.17-pilot",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
@@ -288,8 +288,9 @@ an empty capability bounding set and write access only to the install root.
 - The service refuses to start if the token is missing, not mode `0600`, or if
   a non-loopback bind is not a local Docker bridge address.
 
-The dashboard and Agent Core images in this release (`2026.12.16-pilot`) skip
-OAuth `SignalPoller` checks for IMAP/SMTP mailbox triggers and channel routes,
+The dashboard and Agent Core images in this release (`2026.12.17-pilot`) resolve the
+live WhatsApp Web version before QR pairing (preventing `405 Connection Failure` hangs
+on "Starting WhatsApp..."), skip OAuth `SignalPoller` checks for IMAP/SMTP mailbox triggers and channel routes,
 recursively decode nested multipart MIME email bodies and titles cleanly, and include
 `mini_model` alias), workspace model account credential resolution in `createMiniClassifier`,
 and unrouted IMAP UID cursor protection on top of the simplified Connect Email auto-discovery wizard (STARTTLS port 587 defaults, inline
