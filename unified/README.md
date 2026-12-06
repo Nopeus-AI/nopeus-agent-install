@@ -137,7 +137,7 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 
 | Component | Image |
 | --- | --- |
-| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:b2872a11...` (`1d605f87`) |
+| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:c96ab5ba...` (`992659ba`) |
 | Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:e8f230af...` (`7dc441c8`) |
 | sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:1684bd67...` |
 | browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:57bf4264...` |
@@ -234,7 +234,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.17-pilot",
+  "release": "2026.12.18-pilot",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
@@ -288,7 +288,9 @@ an empty capability bounding set and write access only to the install root.
 - The service refuses to start if the token is missing, not mode `0600`, or if
   a non-loopback bind is not a local Docker bridge address.
 
-The dashboard and Agent Core images in this release (`2026.12.17-pilot`) resolve the
+The dashboard image in this release (`2026.12.18-pilot`) hides unconfigured
+OAuth sample app cards on the Apps page unless configured or connected, while
+Agent Core and dashboard together resolve the
 live WhatsApp Web version before QR pairing (preventing `405 Connection Failure` hangs
 on "Starting WhatsApp..."), skip OAuth `SignalPoller` checks for IMAP/SMTP mailbox triggers and channel routes,
 recursively decode nested multipart MIME email bodies and titles cleanly, and include

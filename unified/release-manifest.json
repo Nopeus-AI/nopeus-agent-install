@@ -1,10 +1,11 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.17-pilot",
-  "released_at": "2026-12-17T00:00:00Z",
+  "release": "2026.12.18-pilot",
+  "released_at": "2026-12-18T00:00:00Z",
   "channel": "pilot",
   "notes": [
+    "Hide unconfigured OAuth sample app cards (Google Workspace, Microsoft 365, Slack, HubSpot, GitHub, Linear, Notion) on the dashboard Apps page unless configured or connected, while keeping Email, WhatsApp, and Company/Custom apps immediately available.",
     "Fix WhatsApp QR pairing getting stuck on Starting WhatsApp: resolve the live WhatsApp Web version via fetchLatestWaWebVersion before connecting so WhatsApp does not reject with 405 Connection Failure, fail fast into an actionable error state instead of waiting indefinitely on unexpected socket closes, and clear the Starting WhatsApp spinner on pairing errors.",
     "Skip OAuth SignalPoller checks for IMAP/SMTP mailbox triggers and email channel routes so IMAP mailboxes never raise bogus Reconnect google_workspace alerts, and decode nested multipart MIME email bodies and titles cleanly.",
     "Fix email/WhatsApp proactive SignalEngine trigger creation (`deterministic_then_mini` CHECK compatibility + `mini_model` alias), mini-classifier OAuth/auto model route resolution (ChatGPT/Codex and scoped workspace model accounts), and IMAP polling cursor preservation until an active trigger routes incoming emails.",
@@ -28,7 +29,7 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:b2872a111067a40c96009f1478918ad9e2801636a5c0a7913c6f6665c6b9dae6",
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:c96ab5baa421888c78b56491c810794d15b346ff82275895fb197760a55e6592",
     "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:e8f230afb9a3eac5abf82f1710eb6aaa6d828281d1c1142a7eaefe00953f375c",
     "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:1684bd67e1d62b0e449ef324eff034b2c54c7e7b35a85dee4bc3dc83cd88c88d",
     "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:57bf426435a983d70f9ab119d33984ebe8616c8ecb28a9357ec0f0ac6b179a4d",
@@ -38,7 +39,7 @@
     "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:5608639068b59e5fba80b351fb8497a9ac4827374f346159e199e9d865eb6fae"
   },
   "tags": {
-    "dashboard": "1d605f8774b53d73de2ba53cbeb42190a2a2f004",
+    "dashboard": "992659bab49f77d67ac0c3c8a1c4f8bebe5a8ad1",
     "agent_core": "7dc441c81d3f2cd3175454c59f2ea43f078789cf"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
