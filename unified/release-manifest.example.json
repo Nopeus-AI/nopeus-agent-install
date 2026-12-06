@@ -1,10 +1,14 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.08-pilot",
-  "released_at": "2026-12-08T00:00:00Z",
+  "release": "2026.12.09-pilot",
+  "released_at": "2026-12-09T00:00:00Z",
   "channel": "pilot",
   "notes": [
+    "Chat now shows uploaded images inline and puts an image or file preview in the conversation list.",
+    "Agent tool calls and thinking appear inside the conversation while it works, instead of below the composer.",
+    "A clarification question from the agent now appears as an answer card in chat instead of a raw suspended status.",
+    "Image attachments are handed to the agent with a direct analyze_image instruction so it can inspect them.",
     "Navigation is simpler: Spaces stays in the sidebar, Apps and People sit above Settings, and Settings has roomier cards.",
     "The Updates panel is cleaner, shows progress per step, and resumes after the dashboard restarts.",
     "The dashboard now has a Get started checklist, blocks chat until an AI provider is connected, and surfaces the Apps and People setup paths.",
@@ -25,7 +29,7 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:43e21622df8474016651e5f123eb5150e36a1f7718b5126abf4ee1fb56d1ba6a",
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:66b0a515ca600c60f891feaba06b683ce0d62bf7c3fe40515f7bba4c2103afc0",
     "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:abd190961ce895c575a2597e901710b55d901b000e92a474ffa1b966327e5201",
     "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:38606910d2769bbe0824355e7bf613a30f036752c7e530a765d5496f23d7d2a1",
     "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:d70e53f76449ad13111425a7408b4d537c799b5b3304b5b592bf2d6236365977",
@@ -35,7 +39,7 @@
     "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:97bf143313135473175d3c215c9336d67373ef69d561fb9a23bac37777e9e421"
   },
   "tags": {
-    "dashboard": "pilot-20261208-nav",
+    "dashboard": "pilot-20261209-chat",
     "agent_core": "business-review-candidate"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"

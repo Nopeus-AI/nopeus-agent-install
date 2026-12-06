@@ -137,7 +137,7 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 
 | Component | Image |
 | --- | --- |
-| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:43e21622...` (`pilot-20261208-nav`) |
+| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:66b0a515...` (`pilot-20261209-chat`) |
 | Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:abd19096...` (`business-review-candidate`) |
 | sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:38606910...` |
 | browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:d70e53f7...` |
@@ -234,7 +234,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.08-pilot",
+  "release": "2026.12.09-pilot",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
@@ -288,7 +288,7 @@ an empty capability bounding set and write access only to the install root.
 - The service refuses to start if the token is missing, not mode `0600`, or if
   a non-loopback bind is not a local Docker bridge address.
 
-The dashboard image in this release (`pilot-20261208-nav`) contains
+The dashboard image in this release (`pilot-20261209-chat`) contains
 the two-step company/account onboarding, email logins, the post-setup Get
 started checklist, the AI-provider chat gate, sidebar Spaces navigation, Apps
 and People above Settings, the roomier Settings menu, the server-side updater
