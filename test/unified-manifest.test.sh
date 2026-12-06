@@ -28,8 +28,8 @@ before="$(cd "$root" && find . -type f -print0 | sort -z | xargs -0 sha256sum)"
 python3 - "$work/same.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
-assert data['current_release'] == '2026.12.11-pilot', data
-assert data['available_release'] == '2026.12.11-pilot', data
+assert data['current_release'] == '2026.12.12-pilot', data
+assert data['available_release'] == '2026.12.12-pilot', data
 assert data['update_available'] is False, data
 assert data['compatible'] is True, data
 print('same-release check ok')

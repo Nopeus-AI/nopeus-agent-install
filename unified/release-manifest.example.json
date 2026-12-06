@@ -1,27 +1,22 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.11-pilot",
-  "released_at": "2026-12-11T00:00:00Z",
+  "release": "2026.12.12-pilot",
+  "released_at": "2026-12-12T00:00:00Z",
   "channel": "pilot",
   "notes": [
-    "Apps now has a real Email connector: connect any IMAP and SMTP mailbox, test it, and grant it to your agent.",
-    "The agent can read, search, and send from the connected mailbox through its email tools.",
-    "The other app placeholders are removed for now; each connector will return when it is ready.",
-    "The home page now opens on the work queue, with approvals and prepared work ready to review.",
-    "Automations and the schedule live in a right-hand rail, with Today and Yesterday views.",
-    "The sidebar puts Home, Automations, and Apps at the top, with personal chats and spaces below.",
-    "Completed setup items show a clear tick, and the checklist dismisses when everything is done.",
-    "Chat now shows uploaded images inline and puts an image or file preview in the conversation list.",
-    "Agent tool calls and thinking appear inside the conversation while it works, instead of below the composer.",
-    "A clarification question from the agent now appears as an answer card in chat instead of a raw suspended status.",
-    "Image attachments are handed to the agent with a direct analyze_image instruction so it can inspect them."
+    "Company App Connections and @nopeus/app-sdk: connect customer-hosted HTTP/MCP adapters and company Google Drive with folder_ids and read-only boundaries, then grant users or groups.",
+    "Proactive Work Items and Signal Ingestion: Gmail, Google Drive, Calendar, IMAP email, WhatsApp QR, and open app triggers triage incoming signals into an executive briefing and work queue.",
+    "WhatsApp Read-Only & Approval Modes: keep WhatsApp capture read-only by default or toggle approval-gated replies with explicit confirmation and truthful reconnect health.",
+    "Apps Health & Setup UX: unified /api/agent/apps/health reconnect visibility, briefing filters, and Google Drive OAuth sharing without leaving Agent Core.",
+    "The home page opens on the work queue, with approvals, prepared drafts, and Right-Hand Automations rail."
   ],
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
     "minimum_source_release": "2026.12.04-pilot",
     "notes": [
+      "Includes PostgreSQL migrations through 018_inbox_work_items_and_briefing.sql.",
       "Downgrades require a matching database backup; image rollback alone does not roll back schema migrations."
     ]
   },
@@ -30,18 +25,18 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:e53630cc5d2ecf5af43f164ec72f962e5dde422da63bd8cccab6d07bf6fe1414",
-    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:abd190961ce895c575a2597e901710b55d901b000e92a474ffa1b966327e5201",
-    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:38606910d2769bbe0824355e7bf613a30f036752c7e530a765d5496f23d7d2a1",
-    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:d70e53f76449ad13111425a7408b4d537c799b5b3304b5b592bf2d6236365977",
-    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:691d023de54da0c28b9f57dac35b16e597575d014576b562ff9bdac91db8d17e",
-    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:902626e21008062d6cdee29017614e3714e1659dd8282222a08acaf8781d6af0",
-    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d2d626c8508e4e130dd2609589ba0fea63e18ff3056b462baf98562be441a043",
-    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:97bf143313135473175d3c215c9336d67373ef69d561fb9a23bac37777e9e421"
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2d40e02d5a6fd8e774186fd5338e2cb8514e6744746b883102cb5dc5dad78bd9",
+    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:54c35ec7ddeaf883c70416f6abe4e2fc5247f6ee323d96d5e08e1b119a48d55e",
+    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:7e3244eee2f93a432952aa6800ae806c4a068264622a30f11446b8ea4dad402f",
+    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:08b3969cdcc2e02dc1876be2d098628d8e0554ad056db4aa55c3bc8ab99ebdfe",
+    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:cce9ef5e0372536ec341c16bf83fd0262960702f87bae35135e77f0a2ff31a6e",
+    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:f66946317f79b2c871fea65f4ee3ea7243d4b59ae309c678ed1689be9fe25d7a",
+    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d6b36a460e925c867cf1c001b780137dd7ab04206a24acd70d92ba13da5f1476",
+    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:8a89d84165a8ae34320747a4146394761a677c5320ceadd15087771b948a8c30"
   },
   "tags": {
-    "dashboard": "pilot-20261211-email",
-    "agent_core": "business-review-candidate"
+    "dashboard": "ed5b1999e3d4b5610de7bd21281d439c54a59fcd",
+    "agent_core": "c008fb30d5fb2fb98854f23486726c37d9077564"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
 }

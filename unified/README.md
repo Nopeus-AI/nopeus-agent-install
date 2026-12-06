@@ -137,14 +137,14 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 
 | Component | Image |
 | --- | --- |
-| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:e53630cc...` (`pilot-20261211-email`) |
-| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:abd19096...` (`business-review-candidate`) |
-| sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:38606910...` |
-| browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:d70e53f7...` |
-| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:691d023d...` |
-| media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:902626e2...` |
-| desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d2d626c8...` |
-| backup (profile) | `ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:97bf1433...` |
+| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2d40e02d...` (`ed5b1999`) |
+| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:54c35ec7...` (`c008fb30`) |
+| sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:7e3244ee...` |
+| browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:08b3969c...` |
+| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:cce9ef5e...` |
+| media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:f6694631...` |
+| desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d6b36a46...` |
+| backup (profile) | `ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:8a89d841...` |
 | Caddy (TLS profile) | `caddy:2-alpine@sha256:003a9780...` |
 
 PostgreSQL and Caddy are also pinned by digest. The installer repairs an existing
@@ -234,7 +234,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.11-pilot",
+  "release": "2026.12.12-pilot",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
@@ -288,13 +288,13 @@ an empty capability bounding set and write access only to the install root.
 - The service refuses to start if the token is missing, not mode `0600`, or if
   a non-loopback bind is not a local Docker bridge address.
 
-The dashboard image in this release (`pilot-20261211-email`) contains
-the two-step company/account onboarding, email logins, the post-setup Get
-started checklist, the AI-provider chat gate, sidebar Spaces navigation, Apps
-and People above Settings, the roomier Settings menu, the server-side updater
-client, the administrator Applications page and the redesigned Settings →
-Updates panel with per-step progress and restart recovery. The installer passes
-the URL and token as `BUSINESS_UPDATER_URL` / `BUSINESS_UPDATER_TOKEN`; the
+The dashboard and Agent Core images in this release (`2026.12.12-pilot`) contain
+company app connections and `@nopeus/app-sdk`, company Google Drive folder and
+read-only boundaries, proactive work items and signal ingestion across Gmail,
+Drive, Calendar, IMAP mail, and WhatsApp (read-only capture or approval-gated
+replies), unified `/api/agent/apps/health` visibility, plus the existing
+onboarding, People/Spaces navigation, and server-side updater client. The installer
+passes the URL and token as `BUSINESS_UPDATER_URL` / `BUSINESS_UPDATER_TOKEN`; the
 browser never receives the token.
 
 ## Tests
@@ -382,3 +382,9 @@ Coverage:
   off-host backup schedule.
 - **Systemd:** the updater requires root and systemd. Non-root installs disable
   it; the dashboard then shows updates as unavailable.
+
+## Related Documentation
+
+- [`nopeus-business/docs/PROACTIVE_ASSISTANT_PLAN.md`](https://github.com/Nopeus-AI/nopeus-business/blob/main/docs/PROACTIVE_ASSISTANT_PLAN.md) — product model and pilot roadmap.
+- [`nopeus-business/docs/INSTALLATION_FLOW.md`](https://github.com/Nopeus-AI/nopeus-business/blob/main/docs/INSTALLATION_FLOW.md) · [`UPDATES_AND_LIFECYCLE.md`](https://github.com/Nopeus-AI/nopeus-business/blob/main/docs/UPDATES_AND_LIFECYCLE.md) · [`UPDATER_API.md`](https://github.com/Nopeus-AI/nopeus-business/blob/main/docs/UPDATER_API.md).
+- [`nopeus-agent/docs/V1_OPERATIONS.md`](https://github.com/Nopeus-AI/nopeus-agent/blob/main/docs/V1_OPERATIONS.md) — runtime stack details and open sandbox isolation gate.
