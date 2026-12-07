@@ -1,22 +1,17 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.21-pilot",
-  "released_at": "2026-12-21T00:00:00Z",
+  "release": "2026.12.22-pilot",
+  "released_at": "2026-12-22T00:00:00Z",
   "channel": "pilot",
   "notes": [
+    "Dedicated Needs you work-item table view with filters/search and direct Open thread launching: claim proactive SignalEngine/scheduler threads automatically (fixing Conversation access denied) with full chronological turn hydration, or lazily seed context-aware threads for items without a session.",
+    "Fix brain memory extraction from incoming emails and WhatsApp messages: extract durable business/client/pricing knowledge from substantive proactive signal turns on frontier models and store memories at workspace scope instead of siloing them under signal-watcher.",
+    "Smarter multilingual signal noise & banter filtering: ignore WhatsApp stickers, reactions, uncaptioned videos, trivial acknowledgements, and casual status chatter (including Roman Urdu like 'Bathroom mae ho' and 'No action requested') before cluttering Needs you.",
+    "Conversational workflow & app discovery: add QuickBooks Online to the OAuth catalog and Apps UI, expose apps_catalog_status and workspace workflow_save skill creation, and guide missing app connections cleanly from chat.",
+    "Clean collapsed rail and streamlined Hero: icon-only collapsed navigation without text wrap/clipping (with clickable 40x40 quick-search), move Apps into the primary top navigation stack, remove bottom sidebar app clutter, and replace the hero globe/live-card with a clean telemetry bar and greeting.",
     "Fix proactive SignalEngine tasks (`create_task` and `emit_card`) disappearing into the internal `signal-watcher` actor ID: emit workspace-visible inbox items (`target_actor_id: null`) for signal and fallback scheduler runs while keeping user-scoped chat tasks private to the requesting actor.",
-    "Fix approval-gated WhatsApp QR sessions and multi-day passive capture: reconnect WhatsApp QR routes on gateway restart even when read_only is false, ingest trusted inbound Baileys messages into proactive SignalEngine triggers under Business authorizeActor without HTTP 403 rejections, auto-reconnect paired sessions after transient disconnects, and allow explicit approved whatsapp_send replies through channel-gateway.",
-    "Redesigned workspace shell & Home view: dark chrome sidebar with top Search (`⌘K` command palette), Action items/Automations badges, collapsible Threads & Spaces, bottom Apps section with live channel dots, crisp light Home canvas featuring live incoming messages/attention/completed/automation KPI sparklines, subtle animated halftone globe agent status corner, centered AI prompt box with Recents switcher, quick action pills, and white Action items cards.",
-    "Hide unconfigured OAuth sample app cards (Google Workspace, Microsoft 365, Slack, HubSpot, GitHub, Linear, Notion) on the dashboard Apps page unless configured or connected, while keeping Email, WhatsApp, and Company/Custom apps immediately available.",
-    "Fix WhatsApp QR pairing getting stuck on Starting WhatsApp: resolve the live WhatsApp Web version via fetchLatestWaWebVersion before connecting so WhatsApp does not reject with 405 Connection Failure, fail fast into an actionable error state instead of waiting indefinitely on unexpected socket closes, and clear the Starting WhatsApp spinner on pairing errors.",
-    "Skip OAuth SignalPoller checks for IMAP/SMTP mailbox triggers and email channel routes so IMAP mailboxes never raise bogus Reconnect google_workspace alerts, and decode nested multipart MIME email bodies and titles cleanly.",
-    "Fix email/WhatsApp proactive SignalEngine trigger creation (`deterministic_then_mini` CHECK compatibility + `mini_model` alias), mini-classifier OAuth/auto model route resolution (ChatGPT/Codex and scoped workspace model accounts), and IMAP polling cursor preservation until an active trigger routes incoming emails.",
-    "Simplified Connect Email flow: enter your email address once to auto-detect Gmail/Google Workspace, Microsoft 365, Mango Mail, Yahoo, iCloud, Zoho, Fastmail, SRV, or Autoconfig IMAP/SMTP settings over STARTTLS port 587, prompt OAuth or App Password, and show red login errors directly below Email & Password before Advanced settings (collapsed by default).",
-    "Company App Connections and @nopeus/app-sdk: connect customer-hosted HTTP/MCP adapters and company Google Drive with folder_ids and read-only boundaries, then grant users or groups.",
-    "Proactive Work Items and Signal Ingestion: Gmail, Google Drive, Calendar, IMAP email, WhatsApp QR, and open app triggers triage incoming signals into an executive briefing and work queue.",
-    "WhatsApp Read-Only & Approval Modes: keep WhatsApp capture read-only by default or toggle approval-gated replies with explicit confirmation and truthful reconnect health.",
-    "Apps Health & Setup UX: unified /api/agent/apps/health reconnect visibility, briefing filters, and Google Drive OAuth sharing without leaving Agent Core."
+    "Fix approval-gated WhatsApp QR sessions and multi-day passive capture: reconnect WhatsApp QR routes on gateway restart even when read_only is false, ingest trusted inbound Baileys messages into proactive SignalEngine triggers under Business authorizeActor without HTTP 403 rejections, auto-reconnect paired sessions after transient disconnects, and allow explicit approved whatsapp_send replies through channel-gateway."
   ],
   "compatibility": {
     "min_installer": "1.0.0",
@@ -32,18 +27,18 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2e5efc0118cc29595edd6a3c8d68e6c53bc5825d190c79b61d57758163fa8b5c",
-    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:45ad8626e6ecc0161f870d84079d60118f84f85596315aeb5a480a7a1794dc5e",
-    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:ec497d7ec704ec869f17df825c0c55d65524b09c32a36b9f0eca9415d676c0ea",
-    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:3de9f4e175bd570c0b8271eed75f7721ebfa35d53c483b5e4f479c115a99cda3",
-    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:0a3aab73e933580caa6b3c9160096016b6e023b9b7b7a9222be92ffbd41af1cb",
-    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:89a165120ea7be6109f2b5b4b61db3fb0b0028cb7cafa6406404bdf4472a8e58",
-    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:88f94aa4c4f71f1015b8b89eab4aa3d5f878f9e493600f2d6a54ea35ea1ef6af",
-    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:3e9710bab8a7a49cb1f1f72c913c2d2abe73507e24c02aea9a0fc02854a345bc"
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:65634ef3f9af7bda9c52919e9d3a46247435fa430e297cca925694ffd048ba7f",
+    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:f12bad9b844dbc78eee450cca716da49d2e20935b86feb43685f77c7f7798e9a",
+    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:2efe8e33047ce961b3a01ac04a535c5ac586e450f3c0d2cfcaad147685c3fc6d",
+    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:9c352e6afe51129e77e727f5a890c1b9d3a28fac511079f4ce0e41dac1387396",
+    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:ea34bda12d17a0bcaf7bed7bf3ace3dad128b4e8c9f3574aa1280d62238e8825",
+    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:3a72faab71d4f839436a228739482ba91204fe6e441feca30e480fe7867c66e3",
+    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:0f7019962a0879c6264fcb5b1c3b33357aaad5110d9a9e40fadc4bc09a9c1372",
+    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:396c077bba4dee651924a0faf98a8978e781d3bbddeec33ae90a60892fe1f6de"
   },
   "tags": {
-    "dashboard": "128cbab2851115b674bf5774ec135b6e392dba79",
-    "agent_core": "2e3fb9147aac4a6e2576282a19d73846636c9d97"
+    "dashboard": "48a6aa44b08240262b2fe36c51366431e988222d",
+    "agent_core": "acb5cdba0a27068977ff2784af3127d51ae79203"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
 }
