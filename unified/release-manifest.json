@@ -1,10 +1,14 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.24-pilot",
-  "released_at": "2026-12-24T00:00:00Z",
+  "release": "2026.12.25-pilot",
+  "released_at": "2026-12-25T00:00:00Z",
   "channel": "pilot",
   "notes": [
+    "Unified 4-way SignalEngine triage and divided Action items: classify inbound work into ignored, agent_task, response (reply_draft with editable inline Approve & send / Copy reply fallback), or reminder (due_at), with dedicated All, Responses, Agent tasks, Reminders, Approvals, and Urgent filters on Home and Needs you.",
+    "WhatsApp chat & group ignore registry: sync Baileys participating groups and contact chats into persistent channel metadata and configure ignored chats/groups directly in Apps -> WhatsApp -> Settings.",
+    "Conversation & task thread continuity: track deterministic conversation_key across follow-up messages so feedback clubs into open work items reusing existing agent sessions and outbound fromMe replies append activity notes without creating duplicate items.",
+    "Streamlined Personal-only Business dashboard UI: remove Spaces across sidebar navigation, view switchers, command palette, app permissions, and shared model dialogs while keeping Auto/provider/model selection per conversation.",
     "Business dashboard chat: keep Auto as the default, and let each conversation pick a provider and a specific model from a searchable picker.",
     "Refine collapsed sidebar search button as a flat borderless icon aligned with navigation items, remove the bottom notification bell next to the theme switcher, and display Name and Role (without company name) in the bottom profile entry alongside Nopeus Business branding.",
     "Dedicated Needs you work-item table view with filters/search and direct Open thread launching: claim proactive SignalEngine/scheduler threads automatically (fixing Conversation access denied) with full chronological turn hydration, or lazily seed context-aware threads for items without a session.",
@@ -20,7 +24,7 @@
     "agent_api": "v1",
     "minimum_source_release": "2026.12.04-pilot",
     "notes": [
-      "Includes PostgreSQL migrations through 018_inbox_work_items_and_briefing.sql.",
+      "Includes PostgreSQL migrations through 019_ingestion_categories_and_continuity.sql.",
       "Downgrades require a matching database backup; image rollback alone does not roll back schema migrations."
     ]
   },
@@ -30,17 +34,17 @@
   ],
   "images": {
     "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:bfd6814c5fd099fb40680bdb77fa51e03d56206935f57e7022a88b185a31f265",
-    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:f12bad9b844dbc78eee450cca716da49d2e20935b86feb43685f77c7f7798e9a",
-    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:2efe8e33047ce961b3a01ac04a535c5ac586e450f3c0d2cfcaad147685c3fc6d",
-    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:9c352e6afe51129e77e727f5a890c1b9d3a28fac511079f4ce0e41dac1387396",
-    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:ea34bda12d17a0bcaf7bed7bf3ace3dad128b4e8c9f3574aa1280d62238e8825",
-    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:3a72faab71d4f839436a228739482ba91204fe6e441feca30e480fe7867c66e3",
-    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:0f7019962a0879c6264fcb5b1c3b33357aaad5110d9a9e40fadc4bc09a9c1372",
-    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:396c077bba4dee651924a0faf98a8978e781d3bbddeec33ae90a60892fe1f6de"
+    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:eda50307bc686f8a90d9970a87f4a0f3d6a043fbb35414e28724d0fcb4a813c6",
+    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:da8b7cf2f9834ab91e8decb8d3c7951a1a6c0461946ae0e52e92d30071e99e74",
+    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:e56c4f701188dbb7d1b44ae997c019e3588660bd9a0b851a29420f27d4c76abe",
+    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:3398586d8322a1ad1ca80df55a342159705d7c86403436e6c6adacb8d36cf46d",
+    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:61fb02b79d72abf613875b4dabb52481960b40a94baecb72e918cd998a287fd2",
+    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:f4d18ab8498419cff475921d18b8978ef955551f6a860257b1e4fd85eba8800d",
+    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:da12ae5be20b2220c4dbd11d434e12d91860fc2a652f53ed010047d8ab48de08"
   },
   "tags": {
     "dashboard": "f8b7b399534af04a06a73f2a4711c8c155576ed2",
-    "agent_core": "acb5cdba0a27068977ff2784af3127d51ae79203"
+    "agent_core": "728fcc8ea00fa7f001f03d1ced1b08358587ab85"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
 }
