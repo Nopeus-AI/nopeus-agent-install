@@ -1,10 +1,11 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.25-pilot",
-  "released_at": "2026-12-25T00:00:00Z",
+  "release": "2026.12.26-pilot",
+  "released_at": "2026-12-26T00:00:00Z",
   "channel": "pilot",
   "notes": [
+    "Business dashboard chat model picker: list only the providers this workspace is connected to instead of every provider in the catalog.",
     "Unified 4-way SignalEngine triage and divided Action items: classify inbound work into ignored, agent_task, response (reply_draft with editable inline Approve & send / Copy reply fallback), or reminder (due_at), with dedicated All, Responses, Agent tasks, Reminders, Approvals, and Urgent filters on Home and Needs you.",
     "WhatsApp chat & group ignore registry: sync Baileys participating groups and contact chats into persistent channel metadata and configure ignored chats/groups directly in Apps -> WhatsApp -> Settings.",
     "Conversation & task thread continuity: track deterministic conversation_key across follow-up messages so feedback clubs into open work items reusing existing agent sessions and outbound fromMe replies append activity notes without creating duplicate items.",
@@ -33,7 +34,7 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:bfd6814c5fd099fb40680bdb77fa51e03d56206935f57e7022a88b185a31f265",
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:942e587534bfc9cc6fb89e8249846d11534de11ff523ef681b8455f807790c66",
     "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:eda50307bc686f8a90d9970a87f4a0f3d6a043fbb35414e28724d0fcb4a813c6",
     "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:da8b7cf2f9834ab91e8decb8d3c7951a1a6c0461946ae0e52e92d30071e99e74",
     "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:e56c4f701188dbb7d1b44ae997c019e3588660bd9a0b851a29420f27d4c76abe",
@@ -43,7 +44,7 @@
     "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:da12ae5be20b2220c4dbd11d434e12d91860fc2a652f53ed010047d8ab48de08"
   },
   "tags": {
-    "dashboard": "f8b7b399534af04a06a73f2a4711c8c155576ed2",
+    "dashboard": "d520d556717288ce27c2f1debaac602a4c0c2557",
     "agent_core": "728fcc8ea00fa7f001f03d1ced1b08358587ab85"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
