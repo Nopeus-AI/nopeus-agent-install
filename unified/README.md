@@ -137,7 +137,7 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 
 | Component | Image |
 | --- | --- |
-| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:12d4ec39...` (`f934b922`) |
+| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:bfd6814c...` (`f8b7b399`) |
 | Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:f12bad9b...` (`acb5cdba`) |
 | sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:2efe8e33...` |
 | browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:9c352e6a...` |
@@ -234,7 +234,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.23-pilot",
+  "release": "2026.12.24-pilot",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
@@ -288,7 +288,7 @@ an empty capability bounding set and write access only to the install root.
 - The service refuses to start if the token is missing, not mode `0600`, or if
   a non-loopback bind is not a local Docker bridge address.
 
-The images in this release (`2026.12.23-pilot`) refine the collapsed sidebar search icon, remove the bottom notification bell next to the theme switcher, show Name and Role without company name in the bottom profile entry, restore Nopeus Business branding, and include everything from `2026.12.22-pilot`: dedicated `Needs you` work-item view with direct thread claiming and context seeding (fixing `"Conversation access denied"` and hydrating chronological signal turns), enable workspace-wide durable brain memory extraction from incoming emails and WhatsApp messages, filter out trivial WhatsApp noise and casual chatter/banter (`"Bathroom mae ho"`, `"No action requested"`), add QuickBooks Online + `apps_catalog_status` + conversational `workflow_save` discovery, clean up the collapsed sidebar & Hero layout, keep proactive `SignalEngine` tasks (`create_task` and `emit_card`) workspace-visible (`target_actor_id: null`) instead of hiding them under `signal-watcher`, build on approval-gated WhatsApp QR auto-reconnect across gateway restarts (`qr` routes reconnect even when `read_only` is `false`, archive/ingest trusted inbound Baileys messages into `SignalEngine` without HTTP 403 rejections under Business `authorizeActor`, use bounded reconnect backoff on transient disconnects, and allow explicit approved `whatsapp_send` deliveries through `channel-gateway`), and keep the crisp Home workspace, hiding unconfigured OAuth sample app cards on Apps unless configured or connected; Agent Core and dashboard together resolve the
+The images in this release (`2026.12.24-pilot`) add a model picker to the Business dashboard chat (Auto by default, or choose a provider and a specific model for each conversation), and include everything from `2026.12.23-pilot`: refine the collapsed sidebar search icon, remove the bottom notification bell next to the theme switcher, show Name and Role without company name in the bottom profile entry, restore Nopeus Business branding, and include everything from `2026.12.22-pilot`: dedicated `Needs you` work-item view with direct thread claiming and context seeding (fixing `"Conversation access denied"` and hydrating chronological signal turns), enable workspace-wide durable brain memory extraction from incoming emails and WhatsApp messages, filter out trivial WhatsApp noise and casual chatter/banter (`"Bathroom mae ho"`, `"No action requested"`), add QuickBooks Online + `apps_catalog_status` + conversational `workflow_save` discovery, clean up the collapsed sidebar & Hero layout, keep proactive `SignalEngine` tasks (`create_task` and `emit_card`) workspace-visible (`target_actor_id: null`) instead of hiding them under `signal-watcher`, build on approval-gated WhatsApp QR auto-reconnect across gateway restarts (`qr` routes reconnect even when `read_only` is `false`, archive/ingest trusted inbound Baileys messages into `SignalEngine` without HTTP 403 rejections under Business `authorizeActor`, use bounded reconnect backoff on transient disconnects, and allow explicit approved `whatsapp_send` deliveries through `channel-gateway`), and keep the crisp Home workspace, hiding unconfigured OAuth sample app cards on Apps unless configured or connected; Agent Core and dashboard together resolve the
 live WhatsApp Web version before QR pairing (preventing `405 Connection Failure` hangs
 on "Starting WhatsApp..."), skip OAuth `SignalPoller` checks for IMAP/SMTP mailbox triggers and channel routes,
 recursively decode nested multipart MIME email bodies and titles cleanly, and include

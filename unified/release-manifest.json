@@ -1,10 +1,11 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.23-pilot",
-  "released_at": "2026-12-23T00:00:00Z",
+  "release": "2026.12.24-pilot",
+  "released_at": "2026-12-24T00:00:00Z",
   "channel": "pilot",
   "notes": [
+    "Business dashboard chat: keep Auto as the default, and let each conversation pick a provider and a specific model from a searchable picker.",
     "Refine collapsed sidebar search button as a flat borderless icon aligned with navigation items, remove the bottom notification bell next to the theme switcher, and display Name and Role (without company name) in the bottom profile entry alongside Nopeus Business branding.",
     "Dedicated Needs you work-item table view with filters/search and direct Open thread launching: claim proactive SignalEngine/scheduler threads automatically (fixing Conversation access denied) with full chronological turn hydration, or lazily seed context-aware threads for items without a session.",
     "Fix brain memory extraction from incoming emails and WhatsApp messages: extract durable business/client/pricing knowledge from substantive proactive signal turns on frontier models and store memories at workspace scope instead of siloing them under signal-watcher.",
@@ -28,7 +29,7 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:12d4ec395c236cfd85391db45ae739b74d3d36ecfac63bec9513bf337437ab92",
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:bfd6814c5fd099fb40680bdb77fa51e03d56206935f57e7022a88b185a31f265",
     "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:f12bad9b844dbc78eee450cca716da49d2e20935b86feb43685f77c7f7798e9a",
     "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:2efe8e33047ce961b3a01ac04a535c5ac586e450f3c0d2cfcaad147685c3fc6d",
     "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:9c352e6afe51129e77e727f5a890c1b9d3a28fac511079f4ce0e41dac1387396",
@@ -38,7 +39,7 @@
     "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:396c077bba4dee651924a0faf98a8978e781d3bbddeec33ae90a60892fe1f6de"
   },
   "tags": {
-    "dashboard": "f934b9221e1f6ef374cec3d6368dc1ec36662107",
+    "dashboard": "f8b7b399534af04a06a73f2a4711c8c155576ed2",
     "agent_core": "acb5cdba0a27068977ff2784af3127d51ae79203"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
