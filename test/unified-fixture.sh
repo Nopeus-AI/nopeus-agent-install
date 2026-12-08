@@ -40,7 +40,7 @@ business_project = 'nopeus-unified-test-business'
 data = {
     'schema_version': 1,
     'installer_version': '1.0.0',
-    'release': '2026.12.27-pilot',
+    'release': '2026.12.28-pilot',
     'agent_api': 'v1',
     'install_root': root,
     'agent_project': agent_project,
