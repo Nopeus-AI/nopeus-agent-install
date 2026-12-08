@@ -5,6 +5,7 @@ status=0
 for test in "$repo"/test/unified-manifest.test.sh \
             "$repo"/test/unified-install.test.sh \
             "$repo"/test/unified-business-v2.test.sh \
+            "$repo"/test/unified-backup-schedule.test.sh \
             "$repo"/test/unified-setup.test.sh \
             "$repo"/test/unified-uninstall.test.sh \
             "$repo"/test/unified-updater.test.sh; do

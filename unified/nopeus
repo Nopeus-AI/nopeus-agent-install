@@ -93,6 +93,11 @@ BUSINESS_DATABASE_URL_KEY = "DATABASE_URL"
 BUSINESS_VAULT_KEY = "BUSINESS_VAULT_SECRET"
 BUSINESS_MIGRATION_MARKER = "migration.sqlite_audit_max_id"
 POSTGRES_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+BACKUP_SCHEDULE_FILE = "backup-schedule.json"
+BACKUP_SCHEDULE_MARKER = "# Nopeus unified automated backup"
+DEFAULT_BACKUP_TIME = "03:30"
+DEFAULT_SYSTEMD_DIR = Path("/etc/systemd/system")
+DEFAULT_CRON_FILE = Path("/etc/cron.d/nopeus-backup")
 PURGE_PHRASE = "DELETE NOPEUS"
 UNINSTALL_PHRASE = "uninstall nopeus"
 
@@ -2457,13 +2462,429 @@ def command_backup(args, root: Path) -> int:
     with installation_lock(root):
         result = create_backup(root, inst, destination)
         inst["last_backup"] = str(result)
+        purge_result = None
+        if getattr(args, "scheduled", False):
+            schedule = load_backup_schedule(root)
+            retention_days = schedule.get("retention_days")
+            if isinstance(retention_days, int) and retention_days > 0:
+                purge_result = purge_core_retention(inst, retention_days)
         save_installation(root, inst)
     if STATE["json"]:
-        print(json.dumps({"ok": True, "backup": str(result)}))
+        payload = {"ok": True, "backup": str(result)}
+        if purge_result is not None:
+            payload["retention_purge"] = purge_result
+        print(json.dumps(payload))
     else:
         print(f"Backup created: {result}")
+        if purge_result is not None:
+            print(f"Core retention purge: {purge_result.get('status', 'failed')}")
         print("Backups contain secrets and are not encrypted. Encrypt before moving off-host.")
     return 0
+
+
+def backup_schedule_path(root: Path) -> Path:
+    return root / BACKUP_SCHEDULE_FILE
+
+
+def load_backup_schedule(root: Path) -> dict:
+    path = backup_schedule_path(root)
+    if path.is_symlink() or not path.is_file():
+        return {"enabled": False}
+    try:
+        data = read_json(path)
+    except NopeusError:
+        return {"enabled": False}
+    return data if isinstance(data, dict) else {"enabled": False}
+
+
+def parse_backup_time(value: str) -> tuple[int, int]:
+    match = re.fullmatch(r"\s*([01]?\d|2[0-3]):([0-5]\d)\s*", value or "")
+    if not match:
+        raise UsageError(f"Invalid backup time {value!r}; use HH:MM in 24-hour local time")
+    return int(match.group(1)), int(match.group(2))
+
+
+def format_backup_time(hour: int, minute: int) -> str:
+    return f"{hour:02d}:{minute:02d}"
+
+
+def next_backup_run(value: str) -> str:
+    hour, minute = parse_backup_time(value)
+    now = _dt.datetime.now().astimezone()
+    candidate = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if candidate <= now:
+        candidate += _dt.timedelta(days=1)
+    return candidate.replace(microsecond=0).isoformat()
+
+
+def validate_retention_days(value: int) -> int:
+    if not isinstance(value, int) or value < 0 or value > 36500:
+        raise UsageError("Retention days must be an integer between 1 and 36500 (0 disables purges)")
+    return value
+
+
+def schedule_file_managed(path: Path, root: Path) -> bool:
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return BACKUP_SCHEDULE_MARKER in text and str(root) in text
+
+
+def schedule_systemd_paths(directory: Path) -> tuple[Path, Path]:
+    return directory / "nopeus-backup.service", directory / "nopeus-backup.timer"
+
+
+def schedule_mode_from_args(args, root: Path) -> dict:
+    systemd_dir = getattr(args, "systemd_dir", None)
+    cron_file = getattr(args, "cron_file", None)
+    if systemd_dir and cron_file:
+        raise UsageError("Use either --systemd-dir or --cron-file, not both")
+    if cron_file:
+        path = Path(cron_file).expanduser()
+        if not path.is_absolute():
+            path = Path.cwd() / path
+        return {"mode": "cron", "cron": path, "use_systemctl": False}
+    if systemd_dir:
+        path = Path(systemd_dir).expanduser()
+        if not path.is_absolute():
+            path = Path.cwd() / path
+        service, timer = schedule_systemd_paths(path)
+        return {"mode": "systemd", "service": service, "timer": timer, "use_systemctl": False}
+    state = load_backup_schedule(root)
+    if state.get("mode") == "cron" and isinstance(state.get("cron_path"), str):
+        return {"mode": "cron", "cron": Path(state["cron_path"]), "use_systemctl": False}
+    if state.get("mode") == "systemd":
+        directory = Path(state.get("systemd_dir") or DEFAULT_SYSTEMD_DIR)
+        service, timer = schedule_systemd_paths(directory)
+        if isinstance(state.get("service_path"), str):
+            service = Path(state["service_path"])
+        if isinstance(state.get("timer_path"), str):
+            timer = Path(state["timer_path"])
+        return {"mode": "systemd", "service": service, "timer": timer, "use_systemctl": systemctl_available()}
+    if systemctl_available():
+        service, timer = schedule_systemd_paths(DEFAULT_SYSTEMD_DIR)
+        return {"mode": "systemd", "service": service, "timer": timer, "use_systemctl": True}
+    return {"mode": "cron", "cron": DEFAULT_CRON_FILE, "use_systemctl": False}
+
+
+def schedule_cli_path(root: Path) -> Path:
+    candidate = root / "nopeus"
+    if candidate.is_file() and not candidate.is_symlink():
+        return candidate
+    invoked = Path(sys.argv[0])
+    try:
+        invoked = invoked.resolve()
+    except OSError:
+        invoked = Path(sys.argv[0])
+    if invoked.is_file() and not invoked.is_symlink():
+        return invoked
+    raise NopeusError(f"The Nopeus lifecycle command is missing at {candidate}")
+
+
+def write_backup_systemd_units(root: Path, targets: dict, time_value: str) -> None:
+    service_path = targets["service"]
+    timer_path = targets["timer"]
+    for path in (service_path, timer_path):
+        if path.is_symlink():
+            raise NopeusError(f"Refusing to replace symlinked systemd unit: {path}")
+        if path.exists() and not schedule_file_managed(path, root):
+            raise NopeusError(f"Refusing to replace unrelated systemd unit: {path}")
+    hour, minute = parse_backup_time(time_value)
+    cli = schedule_cli_path(root)
+    python_path = sys.executable or shutil.which("python3") or "/usr/bin/python3"
+    service = (
+        "[Unit]\n"
+        "Description=Nopeus automated daily backup and retention purge\n"
+        f"{BACKUP_SCHEDULE_MARKER}\n"
+        "After=network-online.target docker.service\n"
+        "Wants=network-online.target\n"
+        "\n"
+        "[Service]\n"
+        "Type=oneshot\n"
+        f"WorkingDirectory={root}\n"
+        f"Environment=HOME={root}\n"
+        f"Environment=DOCKER_CONFIG={root / '.docker'}\n"
+        f"ExecStart={python_path} {cli} --install-root {root} backup --scheduled\n"
+        "# The CLI calls Core POST /v1/retention/purge after backup when\n"
+        "# --retention-days is configured in backup-schedule.json.\n"
+        "UMask=0077\n"
+        "NoNewPrivileges=true\n"
+        "PrivateTmp=true\n"
+        "ProtectSystem=strict\n"
+        "ProtectHome=true\n"
+        "ProtectKernelTunables=true\n"
+        "ProtectKernelModules=true\n"
+        "ProtectControlGroups=true\n"
+        f"ReadWritePaths={root}\n"
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n"
+        "RestrictSUIDSGID=true\n"
+        "LockPersonality=true\n"
+        "\n"
+        "[Install]\n"
+        "WantedBy=multi-user.target\n"
+    )
+    timer = (
+        "[Unit]\n"
+        "Description=Nopeus automated daily backup timer\n"
+        f"{BACKUP_SCHEDULE_MARKER}\n"
+        f"# Install root: {root}\n"
+        "\n"
+        "[Timer]\n"
+        f"OnCalendar=*-*-* {format_backup_time(hour, minute)}:00\n"
+        "Persistent=true\n"
+        "RandomizedDelaySec=15m\n"
+        "Unit=nopeus-backup.service\n"
+        "\n"
+        "[Install]\n"
+        "WantedBy=timers.target\n"
+    )
+    atomic_write(service_path, service, 0o644)
+    atomic_write(timer_path, timer, 0o644)
+
+
+def write_backup_cron_entry(root: Path, cron_path: Path, time_value: str) -> None:
+    if cron_path.is_symlink():
+        raise NopeusError(f"Refusing to replace symlinked cron file: {cron_path}")
+    if cron_path.exists() and not schedule_file_managed(cron_path, root):
+        raise NopeusError(f"Refusing to replace unrelated cron file: {cron_path}")
+    hour, minute = parse_backup_time(time_value)
+    cli = schedule_cli_path(root)
+    python_path = sys.executable or shutil.which("python3") or "/usr/bin/python3"
+    log_path = root / "logs" / "backup-schedule.log"
+    text = (
+        f"{BACKUP_SCHEDULE_MARKER}\n"
+        "# Runs nopeus backup --scheduled; the CLI applies the optional Core\n"
+        "# POST /v1/retention/purge window. No secret is stored in this file.\n"
+        "SHELL=/bin/sh\n"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
+        f"{minute} {hour} * * * root {python_path} {cli} --install-root {root} "
+        f"backup --scheduled >> {log_path} 2>&1\n"
+    )
+    atomic_write(cron_path, text, 0o644)
+
+
+def remove_schedule_file(path: Path, root: Path) -> bool:
+    if schedule_file_managed(path, root):
+        path.unlink()
+        return True
+    return False
+
+
+def schedule_last_backup(root: Path) -> str | None:
+    latest = newest_backup(root)
+    if latest:
+        return latest
+    try:
+        inst = load_installation(root)
+    except NopeusError:
+        return None
+    recorded = inst.get("last_backup")
+    return recorded if isinstance(recorded, str) and recorded else None
+
+
+def backup_schedule_status(root: Path) -> dict:
+    state = load_backup_schedule(root)
+    targets = schedule_mode_from_args(argparse.Namespace(systemd_dir=None, cron_file=None), root)
+    mode = state.get("mode") or targets["mode"]
+    time_value = state.get("time") or DEFAULT_BACKUP_TIME
+    service_path = state.get("service_path")
+    timer_path = state.get("timer_path")
+    cron_path = state.get("cron_path")
+    unit_present = bool(isinstance(timer_path, str) and Path(timer_path).is_file())
+    cron_present = bool(isinstance(cron_path, str) and Path(cron_path).is_file())
+    if mode == "cron":
+        enabled = bool(state.get("enabled")) and cron_present
+    else:
+        enabled = bool(state.get("enabled")) and unit_present
+    retention_days = state.get("retention_days")
+    return {
+        "enabled": enabled,
+        "mode": mode,
+        "time": time_value,
+        "schedule": f"daily {time_value}",
+        "next_run": next_backup_run(time_value) if enabled else None,
+        "retention_days": retention_days if isinstance(retention_days, int) and retention_days > 0 else None,
+        "service_path": service_path,
+        "timer_path": timer_path,
+        "cron_path": cron_path,
+        "unit_present": unit_present,
+        "cron_present": cron_present,
+        "last_backup": schedule_last_backup(root),
+    }
+
+
+def print_backup_schedule_status(status: dict) -> None:
+    if status["enabled"]:
+        print("Automated backups: enabled")
+        print(f"Schedule:          {status['schedule']} ({status['mode']})")
+        if status.get("next_run"):
+            print(f"Next run:          {status['next_run']}")
+    else:
+        print("Automated backups: disabled")
+        if status.get("time"):
+            print(f"Configured time:   {status['time']}")
+    if status["enabled"] and status.get("retention_days"):
+        print(f"Retention purge:   {status['retention_days']} days (Core POST /v1/retention/purge)")
+    else:
+        print("Retention purge:   disabled")
+    for key, label in (("service_path", "Service"), ("timer_path", "Timer"), ("cron_path", "Cron file")):
+        if status.get(key):
+            print(f"{label + ':':18} {status[key]}")
+    print(f"Last backup:       {status.get('last_backup') or 'none'}")
+
+
+def command_backup_schedule_enable(args, root: Path) -> int:
+    previous = load_backup_schedule(root)
+    time_value = args.time or previous.get("time") or DEFAULT_BACKUP_TIME
+    hour, minute = parse_backup_time(time_value)
+    time_value = format_backup_time(hour, minute)
+    if args.retention_days is None:
+        inherited = previous.get("retention_days")
+        retention_days = inherited if isinstance(inherited, int) and inherited > 0 else 0
+    else:
+        retention_days = validate_retention_days(args.retention_days)
+    targets = schedule_mode_from_args(args, root)
+    (root / "logs").mkdir(parents=True, exist_ok=True, mode=0o700)
+    if targets["mode"] == "systemd":
+        (root / ".docker").mkdir(parents=True, exist_ok=True, mode=0o700)
+        write_backup_systemd_units(root, targets, time_value)
+        if targets["use_systemctl"]:
+            run(["systemctl", "daemon-reload"], timeout=60, check=True)
+            run(["systemctl", "enable", "--now", "nopeus-backup.timer"], timeout=60, check=True)
+        state = {
+            "enabled": True,
+            "mode": "systemd",
+            "time": time_value,
+            "retention_days": retention_days,
+            "systemd_dir": str(targets["service"].parent),
+            "service_path": str(targets["service"]),
+            "timer_path": str(targets["timer"]),
+            "updated_at": utcnow(),
+        }
+    else:
+        write_backup_cron_entry(root, targets["cron"], time_value)
+        state = {
+            "enabled": True,
+            "mode": "cron",
+            "time": time_value,
+            "retention_days": retention_days,
+            "cron_path": str(targets["cron"]),
+            "updated_at": utcnow(),
+        }
+    save_json(backup_schedule_path(root), state)
+    # Drop a previously managed entry from the other scheduler so a mode switch
+    # never leaves two daily jobs running.
+    if targets["mode"] == "systemd" and isinstance(previous.get("cron_path"), str):
+        remove_schedule_file(Path(previous["cron_path"]), root)
+    if targets["mode"] == "cron" and isinstance(previous.get("timer_path"), str):
+        remove_schedule_file(Path(previous["timer_path"]), root)
+        if isinstance(previous.get("service_path"), str):
+            remove_schedule_file(Path(previous["service_path"]), root)
+    if STATE["json"]:
+        print(json.dumps({"ok": True, **backup_schedule_status(root)}, indent=2, sort_keys=True))
+    else:
+        print(f"Automated daily backups enabled at {time_value} using {targets['mode']}.")
+        if retention_days:
+            print(f"Core retention purge: {retention_days} days.")
+        print("No secret is stored in the unit, timer or cron file.")
+    return 0
+
+
+def command_backup_schedule_status(args, root: Path) -> int:
+    status = backup_schedule_status(root)
+    if STATE["json"]:
+        print(json.dumps(status, indent=2, sort_keys=True))
+    else:
+        print_backup_schedule_status(status)
+    return 0
+
+
+def command_backup_schedule_disable(args, root: Path) -> int:
+    state = load_backup_schedule(root)
+    targets = schedule_mode_from_args(args, root)
+    removed: list[str] = []
+    if targets["mode"] == "systemd":
+        if targets["use_systemctl"]:
+            run(["systemctl", "disable", "--now", "nopeus-backup.timer"], timeout=60)
+        for path in (targets["timer"], targets["service"]):
+            if remove_schedule_file(path, root):
+                removed.append(str(path))
+        if isinstance(state.get("cron_path"), str) and remove_schedule_file(Path(state["cron_path"]), root):
+            removed.append(state["cron_path"])
+        if targets["use_systemctl"]:
+            run(["systemctl", "daemon-reload"], timeout=60)
+    else:
+        if remove_schedule_file(targets["cron"], root):
+            removed.append(str(targets["cron"]))
+        if isinstance(state.get("timer_path"), str) and remove_schedule_file(Path(state["timer_path"]), root):
+            removed.append(state["timer_path"])
+        if isinstance(state.get("service_path"), str) and remove_schedule_file(Path(state["service_path"]), root):
+            removed.append(state["service_path"])
+    state["enabled"] = False
+    state["updated_at"] = utcnow()
+    state.pop("service_path", None)
+    state.pop("timer_path", None)
+    state.pop("cron_path", None)
+    save_json(backup_schedule_path(root), state)
+    if STATE["json"]:
+        print(json.dumps({"ok": True, "removed": removed, **backup_schedule_status(root)}, indent=2, sort_keys=True))
+    elif removed:
+        print("Automated backups disabled. Removed:")
+        for path in removed:
+            print(f"  {path}")
+    else:
+        print("Automated backups are already disabled.")
+    return 0
+
+
+def command_backup_schedule(args, root: Path) -> int:
+    if args.schedule_action == "enable":
+        return command_backup_schedule_enable(args, root)
+    if args.schedule_action == "status":
+        return command_backup_schedule_status(args, root)
+    if args.schedule_action == "disable":
+        return command_backup_schedule_disable(args, root)
+    raise UsageError(f"Unknown backup-schedule action: {args.schedule_action}")
+
+
+def purge_core_retention(inst: dict, days: int) -> dict:
+    script = (
+        "(async()=>{"
+        "const base=(process.env.CORE_URL||'http://127.0.0.1:4000').replace(/\\/+$/,'');"
+        "const token=process.env.NOPEUS_AGENT_TOKEN||'';"
+        "const body=JSON.stringify({older_than_days:Number(process.env.NOPEUS_RETENTION_DAYS)});"
+        "const headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'};"
+        "async function call(path){const r=await fetch(base+path,{method:'POST',headers,body});"
+        "return {status:r.status,text:await r.text()};}"
+        "let res=await call('/v1/retention/purge');"
+        "if(res.status===404){res=await call('/v1/compliance/purge');}"
+        "if(res.status>=400){throw new Error('HTTP '+res.status+' '+res.text);}"
+        "console.log(res.text);"
+        "})().catch(e=>{console.error(e.message);process.exit(1)});"
+    )
+    result = run(
+        compose_command(
+            inst,
+            "agent",
+            "exec",
+            "-T",
+            "-e",
+            f"NOPEUS_RETENTION_DAYS={int(days)}",
+            "core",
+            "node",
+            "-e",
+            script,
+        ),
+        timeout=300,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        warn(f"Core retention purge failed: {detail or 'unknown error'}")
+        return {"status": "failed", "detail": detail}
+    return {"status": "ok", "detail": (result.stdout or "").strip()}
 
 
 def is_managed_launcher(path: Path, root: Path) -> bool:
@@ -2867,7 +3288,23 @@ def build_parser() -> argparse.ArgumentParser:
 
     backup = sub.add_parser("backup", help="create a consistent local backup")
     backup.add_argument("path", nargs="?", help="destination directory (default <root>/backups/<timestamp>)")
+    backup.add_argument(
+        "--scheduled",
+        action="store_true",
+        help="run the scheduled backup and apply the configured Core retention purge",
+    )
     backup.set_defaults(func=command_backup)
+
+    schedule = sub.add_parser(
+        "backup-schedule",
+        help="automate daily backups and Core retention purges",
+    )
+    schedule.add_argument("schedule_action", choices=["enable", "status", "disable"])
+    schedule.add_argument("--time", help="daily local time in HH:MM (default 03:30)")
+    schedule.add_argument("--retention-days", type=int, help="purge Core data older than N days after backup")
+    schedule.add_argument("--systemd-dir", help="write systemd units to this directory (testing/alternate root)")
+    schedule.add_argument("--cron-file", help="write a cron.d file instead of systemd units")
+    schedule.set_defaults(func=command_backup_schedule)
 
     uninstall = sub.add_parser("uninstall", help="remove services; data is kept unless --purge")
     uninstall.add_argument("--purge", action="store_true", help="also remove data, secrets, backups and images")

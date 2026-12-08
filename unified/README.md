@@ -129,6 +129,41 @@ docker compose -p nopeus-business --env-file /opt/nopeus/business/.env \
 `dashboard-data`. Fresh installs never enable it, so a normal deployment runs
 zero Python containers.
 
+### Public channel webhooks
+
+The Business dashboard is the only public ingress. Channel platforms post to:
+
+```text
+https://<dashboard-host>/webhooks/channels/:platform/:workspace_slug
+```
+
+The dashboard validates and forwards those requests to the Agent channel
+gateway over the shared internal network using
+`BUSINESS_CHANNEL_GATEWAY_URL` (default `http://channel-gateway:4002`). No extra
+host port is published, and the channel gateway is never reachable directly
+from the internet.
+
+### Transactional mail: Nightmail and SMTP
+
+The dashboard sends transactional mail through Nightmail or plain SMTP. Set the
+values in `<install-root>/business/.env` (mode `0600`) and re-run
+`nopeus update` or `docker compose ... up -d --force-recreate dashboard`:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NIGHTMAIL_API_KEY` | empty | Nightmail API key; empty disables Nightmail. |
+| `NIGHTMAIL_API_KEY_FILE` | empty | Read the Nightmail key from a mounted file instead of the env value. |
+| `NIGHTMAIL_FROM` | `Nopeus Business <no-reply@nopeus.xyz>` | From header for Nightmail messages. |
+| `NIGHTMAIL_BASE_URL` | `https://nightmail.dev` | Nightmail API base URL. |
+| `SMTP_HOST` | empty | SMTP relay host; empty disables SMTP. |
+| `SMTP_PORT` | `587` | SMTP relay port. |
+| `SMTP_USER` | empty | SMTP username. |
+| `SMTP_PASS` | empty | SMTP password (prefer a secret file or a deployment secret store). |
+| `SMTP_FROM` | empty | From header for SMTP messages. |
+
+Secrets are never written into Compose, unit or cron files. Leave both
+transports empty to keep mail disabled.
+
 ## Topology
 
 ```text
@@ -200,12 +235,12 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 
 | Component | Image |
 | --- | --- |
-| dashboard (Business v2) | `ghcr.io/nopeus-ai/nopeus-business-v2@sha256:da22cf7a...` |
-| dashboard legacy (opt-in profile) | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9c080259...` |
-| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:f778d16e...` (`02d8a674`) |
+| dashboard (Business v2) | `ghcr.io/nopeus-ai/nopeus-business-v2@sha256:90d17686...` |
+| dashboard legacy (opt-in profile) | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:f51d1158...` |
+| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:3de9a834...` (`02d8a674`) |
 | sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:4e3cd7b6...` |
 | browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:af5f7da4...` |
-| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:8fdb5767...` |
+| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:b57cca23...` |
 | media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:9b18634f...` |
 | apps-runtime | `ghcr.io/nopeus-ai/nopeus-agent-apps-runtime@sha256:041233be...` |
 | desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:3ffc1ac1...` |
@@ -228,6 +263,9 @@ sudo nopeus status
 sudo nopeus update --check
 sudo nopeus update
 sudo nopeus backup [path]
+sudo nopeus backup-schedule enable [--time HH:MM] [--retention-days N]
+sudo nopeus backup-schedule status
+sudo nopeus backup-schedule disable
 sudo nopeus uninstall
 sudo nopeus uninstall --purge
 sudo nopeus rollback --yes
@@ -276,6 +314,34 @@ It restarts the stack if it was running. Local backups are **not encrypted**;
 encrypt or restrict them before moving them off-host. Automated restore is not
 implemented in this slice.
 
+`backup-schedule` installs a daily scheduled job that calls
+`nopeus backup --scheduled` and can apply the Core retention policy after a
+successful backup:
+
+```sh
+sudo nopeus backup-schedule enable --time 03:30 --retention-days 30
+sudo nopeus backup-schedule status
+sudo nopeus backup-schedule disable
+```
+
+`enable` writes `nopeus-backup.service` and `nopeus-backup.timer` under
+`/etc/systemd/system` when systemd is present. On a host without systemd it
+writes `/etc/cron.d/nopeus-backup` instead. The unit/cron files contain no
+secrets: they only execute the installed lifecycle CLI, which reads secrets
+from `<install-root>/secrets` at run time. When `--retention-days` is set, the
+same run calls Core `POST /v1/retention/purge` (falling back to the documented
+`/v1/compliance/purge` route) with `older_than_days`, so audit history is never
+deleted. `status` reports whether the schedule is enabled, the configured daily
+time and next run, the retention window, and the latest backup timestamp.
+`disable` stops and removes the managed timer, service or cron entry without
+touching unrelated units.
+
+For hermetic automation tests or alternate roots, `enable`, `status` and
+`disable` accept `--systemd-dir <dir>` or `--cron-file <path>`; they never touch
+the host `/etc` when either override is used. Scheduled backups still have the
+same encryption caveat: the backup directory contains secrets and must be
+encrypted at rest or replicated to encrypted off-host storage.
+
 `uninstall` (normal) removes containers, installation-owned networks, the host
 updater, its firewall rule and the launcher. It keeps data volumes, secrets,
 the install root, local backups and images. Reinstall with the same root to
@@ -306,7 +372,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.33-v2",
+  "release": "2026.12.34-v2",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
@@ -432,6 +498,8 @@ Coverage:
 - `nopeus` launcher/alias safety and systemd host updater with narrow API.
 - Lifecycle `status`, `update --check`, `update`, `backup`, `uninstall`,
   `uninstall --purge`, secret/backup preservation semantics, idempotency.
+- Daily `backup-schedule` systemd timer/cron fallback with optional Core
+  retention purge and no secrets in unit/cron files.
 - Release manifest validation and image rollback for a failed update.
 - Shell tests above, run successfully in this workspace.
 
@@ -466,13 +534,15 @@ Coverage:
   fleet rollout are not implemented.
 - **Multi-node:** no fleet placement or node orchestration. One host owns one
   dashboard and one Agent project group.
-- **Channel ingress:** the channel gateway has no public webhook port. Outbound
-  polling can work; public Slack/Teams/WhatsApp webhooks need a separately
-  designed ingress path.
+- **Channel ingress:** the channel gateway itself has no public webhook port.
+  Public Slack/Teams/WhatsApp webhooks enter through the dashboard at
+  `/webhooks/channels/:platform/:workspace_slug` and are forwarded internally to
+  `BUSINESS_CHANNEL_GATEWAY_URL`. Outbound polling can also work.
 - **Backup scope:** volumes are archived while the stack is stopped. The
   PostgreSQL dump is the authoritative database artifact; the `pg-data` volume
-  is also archived for operational completeness. There is no incremental or
-  off-host backup schedule.
+  is also archived for operational completeness. `backup-schedule` automates
+  daily local backups and optional Core retention purges, but there is no
+  built-in incremental, encrypted or off-host backup store.
 - **Systemd:** the updater requires root and systemd. Non-root installs disable
   it; the dashboard then shows updates as unavailable.
 

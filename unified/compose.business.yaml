@@ -6,7 +6,7 @@
 # The only host port is the dashboard, bound to 127.0.0.1 by default.
 services:
   dashboard:
-    image: ${NOPEUS_IMAGE_DASHBOARD:-ghcr.io/nopeus-ai/nopeus-business-v2@sha256:da22cf7a54b3c25984cbb862d97cc29bdc9f6568b53020df54271d387fa22b99}
+    image: ${NOPEUS_IMAGE_DASHBOARD:-ghcr.io/nopeus-ai/nopeus-business-v2@sha256:90d17686e1b1b012082113cf5253551c310ba7aedde9594dbbd9db3ca9a651e1}
     restart: unless-stopped
     init: true
     # No entrypoint or command override: Dockerfile.v2 ships
@@ -36,6 +36,21 @@ services:
       BUSINESS_UPDATER_URL: ${BUSINESS_UPDATER_URL:-}
       BUSINESS_UPDATER_TOKEN: ${BUSINESS_UPDATER_TOKEN:-}
       BUSINESS_MAIL_GATEWAY_URL: ${BUSINESS_MAIL_GATEWAY_URL:-}
+      # Channel Gateway public webhooks share the dashboard origin at
+      # /webhooks/channels/:platform/:workspace_slug and are forwarded to the
+      # Agent channel gateway without exposing another host port.
+      BUSINESS_CHANNEL_GATEWAY_URL: ${BUSINESS_CHANNEL_GATEWAY_URL:-http://channel-gateway:4002}
+      # Transactional mail: Nightmail API or SMTP. Empty values disable the
+      # corresponding transport; no secret is baked into the image or Compose.
+      NIGHTMAIL_API_KEY: ${NIGHTMAIL_API_KEY:-}
+      NIGHTMAIL_API_KEY_FILE: ${NIGHTMAIL_API_KEY_FILE:-}
+      NIGHTMAIL_FROM: "${NIGHTMAIL_FROM:-Nopeus Business <no-reply@nopeus.xyz>}"
+      NIGHTMAIL_BASE_URL: ${NIGHTMAIL_BASE_URL:-https://nightmail.dev}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     ports:
       - "${BUSINESS_BIND_ADDRESS:-127.0.0.1}:${BUSINESS_BIND_PORT:-8080}:8080"
     extra_hosts:
@@ -66,7 +81,7 @@ services:
   # the SQLite volume until the operator retires the mailbox gateway.
   mail-gateway:
     profiles: [legacy-mail-gateway]
-    image: ${NOPEUS_IMAGE_DASHBOARD_LEGACY:-ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9c080259bc40d1aec2df112a18bc8eab9e0db0a22b60059419470e50ea0ca73b}
+    image: ${NOPEUS_IMAGE_DASHBOARD_LEGACY:-ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:f51d11581e3dc2ea9d50115d998a8ad29535207d2314e08ea21bf991cdc4f59a}
     restart: unless-stopped
     init: true
     environment:

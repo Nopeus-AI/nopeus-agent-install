@@ -149,8 +149,8 @@ CHANNEL_AUTH_TOKEN=ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 CHANNEL_AUTH_URL=http://dashboard:8080/api/internal/channel-authorize
 EOF
   cat >"$envdir/business.env" <<'EOF'
-NOPEUS_IMAGE_DASHBOARD=ghcr.io/nopeus-ai/nopeus-business-v2@sha256:da22cf7a54b3c25984cbb862d97cc29bdc9f6568b53020df54271d387fa22b99
-NOPEUS_IMAGE_DASHBOARD_LEGACY=ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9c080259bc40d1aec2df112a18bc8eab9e0db0a22b60059419470e50ea0ca73b
+NOPEUS_IMAGE_DASHBOARD=ghcr.io/nopeus-ai/nopeus-business-v2@sha256:90d17686e1b1b012082113cf5253551c310ba7aedde9594dbbd9db3ca9a651e1
+NOPEUS_IMAGE_DASHBOARD_LEGACY=ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:f51d11581e3dc2ea9d50115d998a8ad29535207d2314e08ea21bf991cdc4f59a
 NOPEUS_AGENT_NETWORK=nopeus-agent-v1_internal
 DATABASE_URL=postgres://nopeus:cccccccccccccccccccccccc@postgres:5432/nopeus_business
 BUSINESS_VAULT_SECRET=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
@@ -164,6 +164,16 @@ BUSINESS_BIND_PORT=8080
 BUSINESS_UPDATER_URL=http://host.docker.internal:18775
 BUSINESS_UPDATER_TOKEN=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 BUSINESS_MAIL_GATEWAY_URL=
+BUSINESS_CHANNEL_GATEWAY_URL=http://channel-gateway:4002
+NIGHTMAIL_API_KEY=nm-test-key
+NIGHTMAIL_API_KEY_FILE=
+NIGHTMAIL_FROM=Nopeus Test <test@example.com>
+NIGHTMAIL_BASE_URL=https://nightmail.example
+SMTP_HOST=smtp.example.com
+SMTP_PORT=2525
+SMTP_USER=mailer
+SMTP_PASS=smtp-test-secret
+SMTP_FROM=ops@example.com
 NOPEUS_UPDATER_HOST=172.18.0.1
 EOF
   "$real_docker" compose --env-file "$envdir/agent.env" -f "$repo/unified/compose.agent.yaml" config --format json >"$work/agent.json"
@@ -199,7 +209,7 @@ assert 'apps-runtime' in agent['services']['core']['depends_on'], agent['service
 
 dashboard = business['services']['dashboard']
 env = dashboard['environment']
-assert dashboard['image'].endswith('nopeus-business-v2@sha256:da22cf7a54b3c25984cbb862d97cc29bdc9f6568b53020df54271d387fa22b99'), dashboard['image']
+assert dashboard['image'].endswith('nopeus-business-v2@sha256:90d17686e1b1b012082113cf5253551c310ba7aedde9594dbbd9db3ca9a651e1'), dashboard['image']
 assert not dashboard.get('command') and not dashboard.get('entrypoint'), dashboard
 assert env['NODE_ENV'] == 'production', env
 assert env['PORT'] == '8080', env
@@ -209,6 +219,16 @@ assert env['DATABASE_URL'] == 'postgres://nopeus:cccccccccccccccccccccccc@postgr
 assert env['BUSINESS_VAULT_SECRET'].startswith('ffffffff'), env
 assert env['BUSINESS_AUTO_MIGRATE'] == '1', env
 assert env['BUSINESS_MAIL_GATEWAY_URL'] == '', env
+assert env['BUSINESS_CHANNEL_GATEWAY_URL'] == 'http://channel-gateway:4002', env
+assert env['NIGHTMAIL_API_KEY'] == 'nm-test-key', env
+assert env['NIGHTMAIL_API_KEY_FILE'] == '', env
+assert env['NIGHTMAIL_FROM'] == 'Nopeus Test <test@example.com>', env
+assert env['NIGHTMAIL_BASE_URL'] == 'https://nightmail.example', env
+assert env['SMTP_HOST'] == 'smtp.example.com', env
+assert env['SMTP_PORT'] == '2525', env
+assert env['SMTP_USER'] == 'mailer', env
+assert env['SMTP_PASS'] == 'smtp-test-secret', env
+assert env['SMTP_FROM'] == 'ops@example.com', env
 assert env['APPS_RUNTIME_URL'] == 'http://apps-runtime:4050', env
 assert env['APPS_RUNTIME_TOKEN'] == env['BUSINESS_AGENT_TOKEN'], env
 assert env['BUSINESS_TRUST_PROXY'] == '1', env

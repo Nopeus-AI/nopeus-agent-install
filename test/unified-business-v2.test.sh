@@ -28,7 +28,7 @@ root="$work/install"
 bin="$work/bin"
 write_unified_fixture "$root" "$bin"
 
-legacy_image='ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9c080259bc40d1aec2df112a18bc8eab9e0db0a22b60059419470e50ea0ca73b'
+legacy_image='ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:f51d11581e3dc2ea9d50115d998a8ad29535207d2314e08ea21bf991cdc4f59a'
 vault='abababababababababababababababababababababababababababababababab'
 postgres_password='cccccccccccccccccccccccc'
 cat >"$root/agent/.env" <<EOF
@@ -135,8 +135,8 @@ assert env['DATABASE_URL'] == 'postgres://nopeus:cccccccccccccccccccccccc@postgr
 assert env['BUSINESS_VAULT_SECRET'] == vault, env
 assert len(vault) == 64 and re.fullmatch(r'[0-9a-f]{64}', vault), vault
 assert env['BUSINESS_TRUST_PROXY'] == '1', env
-assert env['NOPEUS_IMAGE_DASHBOARD'].endswith('nopeus-business-v2@sha256:da22cf7a54b3c25984cbb862d97cc29bdc9f6568b53020df54271d387fa22b99'), env
-assert env['NOPEUS_IMAGE_DASHBOARD_LEGACY'].endswith('nopeus-business-dashboard@sha256:9c080259bc40d1aec2df112a18bc8eab9e0db0a22b60059419470e50ea0ca73b'), env
+assert env['NOPEUS_IMAGE_DASHBOARD'].endswith('nopeus-business-v2@sha256:90d17686e1b1b012082113cf5253551c310ba7aedde9594dbbd9db3ca9a651e1'), env
+assert env['NOPEUS_IMAGE_DASHBOARD_LEGACY'].endswith('nopeus-business-dashboard@sha256:f51d11581e3dc2ea9d50115d998a8ad29535207d2314e08ea21bf991cdc4f59a'), env
 
 manifest = json.load(open(manifest_path, encoding='utf-8'))
 inst = json.load(open(inst_path, encoding='utf-8'))
@@ -153,7 +153,19 @@ grep -Fq -- '--user 0 ' "$FAKE_DOCKER_LOG"
 grep -Fq 'node dist/migrate-sqlite.js' "$FAKE_DOCKER_LOG"
 grep -Fq 'NOPEUS_IMAGE_DASHBOARD=ghcr.io/nopeus-ai/nopeus-business-v2@sha256:' "$root/business/.env"
 grep -Fq 'DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}' "$root/business/compose.yaml"
-grep -Fq 'nopeus-business-v2@sha256:da22cf7a' "$root/business/compose.yaml"
+grep -Fq 'nopeus-business-v2@sha256:90d17686' "$root/business/compose.yaml"
+# Channel gateway routing and mail transports are part of the managed Business
+# v2 environment, with safe defaults and no baked-in secrets.
+grep -Fq 'BUSINESS_CHANNEL_GATEWAY_URL: ${BUSINESS_CHANNEL_GATEWAY_URL:-http://channel-gateway:4002}' "$root/business/compose.yaml"
+grep -Fq 'NIGHTMAIL_API_KEY: ${NIGHTMAIL_API_KEY:-}' "$root/business/compose.yaml"
+grep -Fq 'NIGHTMAIL_API_KEY_FILE: ${NIGHTMAIL_API_KEY_FILE:-}' "$root/business/compose.yaml"
+grep -Fq 'NIGHTMAIL_FROM: "${NIGHTMAIL_FROM:-Nopeus Business <no-reply@nopeus.xyz>}"' "$root/business/compose.yaml"
+grep -Fq 'NIGHTMAIL_BASE_URL: ${NIGHTMAIL_BASE_URL:-https://nightmail.dev}' "$root/business/compose.yaml"
+grep -Fq 'SMTP_HOST: ${SMTP_HOST:-}' "$root/business/compose.yaml"
+grep -Fq 'SMTP_PORT: ${SMTP_PORT:-587}' "$root/business/compose.yaml"
+grep -Fq 'SMTP_USER: ${SMTP_USER:-}' "$root/business/compose.yaml"
+grep -Fq 'SMTP_PASS: ${SMTP_PASS:-}' "$root/business/compose.yaml"
+grep -Fq 'SMTP_FROM: ${SMTP_FROM:-}' "$root/business/compose.yaml"
 
 # A fresh vault secret is 64 hex characters and is stored mode 0600.
 fresh="$work/fresh"
