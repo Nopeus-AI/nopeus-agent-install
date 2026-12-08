@@ -139,7 +139,7 @@ https://<dashboard-host>/webhooks/channels/:platform/:workspace_slug
 
 The dashboard validates and forwards those requests to the Agent channel
 gateway over the shared internal network using
-`BUSINESS_CHANNEL_GATEWAY_URL` (default `http://channel-gateway:4002`). No extra
+`BUSINESS_CHANNEL_GATEWAY_URL` (default `http://channel-gateway:4003`). No extra
 host port is published, and the channel gateway is never reachable directly
 from the internet.
 

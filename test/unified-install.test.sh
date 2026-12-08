@@ -164,7 +164,7 @@ BUSINESS_BIND_PORT=8080
 BUSINESS_UPDATER_URL=http://host.docker.internal:18775
 BUSINESS_UPDATER_TOKEN=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 BUSINESS_MAIL_GATEWAY_URL=
-BUSINESS_CHANNEL_GATEWAY_URL=http://channel-gateway:4002
+BUSINESS_CHANNEL_GATEWAY_URL=http://channel-gateway:4003
 NIGHTMAIL_API_KEY=nm-test-key
 NIGHTMAIL_API_KEY_FILE=
 NIGHTMAIL_FROM=Nopeus Test <test@example.com>
@@ -219,7 +219,7 @@ assert env['DATABASE_URL'] == 'postgres://nopeus:cccccccccccccccccccccccc@postgr
 assert env['BUSINESS_VAULT_SECRET'].startswith('ffffffff'), env
 assert env['BUSINESS_AUTO_MIGRATE'] == '1', env
 assert env['BUSINESS_MAIL_GATEWAY_URL'] == '', env
-assert env['BUSINESS_CHANNEL_GATEWAY_URL'] == 'http://channel-gateway:4002', env
+assert env['BUSINESS_CHANNEL_GATEWAY_URL'] == 'http://channel-gateway:4003', env
 assert env['NIGHTMAIL_API_KEY'] == 'nm-test-key', env
 assert env['NIGHTMAIL_API_KEY_FILE'] == '', env
 assert env['NIGHTMAIL_FROM'] == 'Nopeus Test <test@example.com>', env

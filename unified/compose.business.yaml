@@ -39,7 +39,7 @@ services:
       # Channel Gateway public webhooks share the dashboard origin at
       # /webhooks/channels/:platform/:workspace_slug and are forwarded to the
       # Agent channel gateway without exposing another host port.
-      BUSINESS_CHANNEL_GATEWAY_URL: ${BUSINESS_CHANNEL_GATEWAY_URL:-http://channel-gateway:4002}
+      BUSINESS_CHANNEL_GATEWAY_URL: ${BUSINESS_CHANNEL_GATEWAY_URL:-http://channel-gateway:4003}
       # Transactional mail: Nightmail API or SMTP. Empty values disable the
       # corresponding transport; no secret is baked into the image or Compose.
       NIGHTMAIL_API_KEY: ${NIGHTMAIL_API_KEY:-}

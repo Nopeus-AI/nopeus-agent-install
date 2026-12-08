@@ -156,7 +156,7 @@ grep -Fq 'DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}' "$root/business/compo
 grep -Fq 'nopeus-business-v2@sha256:90d17686' "$root/business/compose.yaml"
 # Channel gateway routing and mail transports are part of the managed Business
 # v2 environment, with safe defaults and no baked-in secrets.
-grep -Fq 'BUSINESS_CHANNEL_GATEWAY_URL: ${BUSINESS_CHANNEL_GATEWAY_URL:-http://channel-gateway:4002}' "$root/business/compose.yaml"
+grep -Fq 'BUSINESS_CHANNEL_GATEWAY_URL: ${BUSINESS_CHANNEL_GATEWAY_URL:-http://channel-gateway:4003}' "$root/business/compose.yaml"
 grep -Fq 'NIGHTMAIL_API_KEY: ${NIGHTMAIL_API_KEY:-}' "$root/business/compose.yaml"
 grep -Fq 'NIGHTMAIL_API_KEY_FILE: ${NIGHTMAIL_API_KEY_FILE:-}' "$root/business/compose.yaml"
 grep -Fq 'NIGHTMAIL_FROM: "${NIGHTMAIL_FROM:-Nopeus Business <no-reply@nopeus.xyz>}"' "$root/business/compose.yaml"
