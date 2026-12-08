@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 
-RELEASE_ID="${NOPEUS_RELEASE_ID:-2026.12.32-pilot}"
+RELEASE_ID="${NOPEUS_RELEASE_ID:-2026.12.33-v2}"
 [[ "$RELEASE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { printf 'Invalid NOPEUS_RELEASE_ID.\n' >&2; exit 2; }
 INSTALLER_VERSION="1.0.0"
 AGENT_API="v1"
@@ -13,17 +13,20 @@ DEFAULT_RELEASE_MANIFEST_URL='https://raw.githubusercontent.com/Nopeus-AI/nopeus
 DEFAULT_ASSET_BASE='https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main'
 
 # Digest-pinned images. Tags are kept only as operator-visible release labels.
-DASHBOARD_IMAGE='ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:a847bd0ded1effb9344319a5f5f1eeeb01dd6e246db0f2360636e8ecdce36f55'
-DASHBOARD_TAG='fe01b9554b27fdac2d7806be3a6b2b04cf7f5adb'
-CORE_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-core@sha256:385162e869f1c0b9a2a769baf9103c757605dad7bbfe82e99ecc8c722f601a27'
-CORE_TAG='02d8a6744eafe618e5f92dd065ce748a3271a6bb'
-SANDBOX_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:f3cd227a164c23b12f9dbb2e73ec4f70430912faf4962510f386610612253397'
-BROWSER_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:24e68a3ad6e47808f16ed212571a3e16b8257c178167b1d687bc19ab9ce796ba'
-GATEWAY_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:f147964676471bac44335f189f7d7e6ee1e4078e087f32ef0ad9a03cdeea347a'
-MEDIA_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-media@sha256:311bb04b7a8d696eaeaa10cebf5ad9302222a211185091e69cb5dedf25f48ecf'
-APPS_RUNTIME_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-apps-runtime@sha256:c5a96d33fbeadacff5df629b93ca6276f0efe635ae59f5225ecbf67455d90640'
-DESKTOP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d3f7d5a85e73c6e4b60fa357dfe3bf17c727d9b7e50a293f99e96f687875d9e4'
-BACKUP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:35b0b4efa5d3708abdaaa3adb746c0cdcd802cc45492001dc05cdc3b053df545'
+DASHBOARD_IMAGE='ghcr.io/nopeus-ai/nopeus-business-v2@sha256:da22cf7a54b3c25984cbb862d97cc29bdc9f6568b53020df54271d387fa22b99'
+DASHBOARD_TAG='business-v2'
+# Only pulled for the opt-in legacy-mail-gateway profile (or while an operator
+# is still on the Python v1 dashboard). Never used by a fresh install.
+DASHBOARD_LEGACY_IMAGE='ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9c080259bc40d1aec2df112a18bc8eab9e0db0a22b60059419470e50ea0ca73b'
+CORE_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-core@sha256:f778d16e02469367f3e44a3af4d324da82c14c645071fdd8dcb4f85e6ac88b4f'
+CORE_TAG='01b9a7d5486d6863f3c0c4aa9c30c99584b5836f'
+SANDBOX_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:4e3cd7b66fb6b22e7560cbae958e1962e11f1b2fcbacf072dd4f847f1f8d574d'
+BROWSER_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:af5f7da414eca5aa9a4a0f09c23766d55713e5ee0adb217ea2527708a6706ef5'
+GATEWAY_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:8fdb5767e2d117f271c1beb3928bb0f1af42417f06c797350d4cad8a784983ff'
+MEDIA_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-media@sha256:9b18634f1ea70ac3ad680571a0ee982623742d571d7cd30385ed9e179b4e8cac'
+APPS_RUNTIME_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-apps-runtime@sha256:041233be9b4770633a45e801e6dd82bae54dfadad54ef316a839512035c9cfbd'
+DESKTOP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:3ffc1ac1aafd512867f7c6a319f703ac69fb8429a375b395fd649ce2e5891dbd'
+BACKUP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:5a44edb6873192ede8d6aab790037497e119173e139ed328646b84314b1df78e'
 POSTGRES_IMAGE='postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71'
 
 usage() {
@@ -294,6 +297,7 @@ fi
 # upgrade images. `nopeus update` owns upgrades (backup, compatibility, health).
 release_effective="$RELEASE_ID"
 dashboard_image_effective="$DASHBOARD_IMAGE"
+dashboard_legacy_image_effective="$DASHBOARD_LEGACY_IMAGE"
 core_image_effective="$CORE_IMAGE"
 sandbox_image_effective="$SANDBOX_IMAGE"
 browser_image_effective="$BROWSER_IMAGE"
@@ -324,6 +328,7 @@ if [[ "$existing_install" == true || "$partial_install" == true ]]; then
     release_effective="$(manifest_get release)"
   fi
   dashboard_image_effective="$(env_value "$install_root/business/.env" NOPEUS_IMAGE_DASHBOARD)"
+  dashboard_legacy_image_effective="$(env_value "$install_root/business/.env" NOPEUS_IMAGE_DASHBOARD_LEGACY)"
   core_image_effective="$(env_value "$install_root/agent/.env" NOPEUS_IMAGE_CORE)"
   sandbox_image_effective="$(env_value "$install_root/agent/.env" NOPEUS_IMAGE_SANDBOX)"
   browser_image_effective="$(env_value "$install_root/agent/.env" NOPEUS_IMAGE_BROWSER_POOL)"
@@ -334,6 +339,7 @@ if [[ "$existing_install" == true || "$partial_install" == true ]]; then
   backup_image_effective="$(env_value "$install_root/agent/.env" NOPEUS_IMAGE_BACKUP)"
   if [[ "$existing_install" == true ]]; then
     dashboard_image_effective="${dashboard_image_effective:-$(manifest_get images.dashboard)}"
+    dashboard_legacy_image_effective="${dashboard_legacy_image_effective:-$(manifest_get images.dashboard_legacy)}"
     core_image_effective="${core_image_effective:-$(manifest_get images.agent_core)}"
     sandbox_image_effective="${sandbox_image_effective:-$(manifest_get images.agent_sandbox)}"
     browser_image_effective="${browser_image_effective:-$(manifest_get images.agent_browser_pool)}"
@@ -344,6 +350,7 @@ if [[ "$existing_install" == true || "$partial_install" == true ]]; then
     backup_image_effective="${backup_image_effective:-$(manifest_get images.agent_backup)}"
   fi
   dashboard_image_effective="${dashboard_image_effective:-$DASHBOARD_IMAGE}"
+  dashboard_legacy_image_effective="${dashboard_legacy_image_effective:-$DASHBOARD_LEGACY_IMAGE}"
   core_image_effective="${core_image_effective:-$CORE_IMAGE}"
   sandbox_image_effective="${sandbox_image_effective:-$SANDBOX_IMAGE}"
   browser_image_effective="${browser_image_effective:-$BROWSER_IMAGE}"
@@ -355,6 +362,7 @@ if [[ "$existing_install" == true || "$partial_install" == true ]]; then
   release_effective="${release_effective:-$RELEASE_ID}"
   for pair in \
     "dashboard:$dashboard_image_effective" \
+    "dashboard legacy:$dashboard_legacy_image_effective" \
     "Agent Core:$core_image_effective" \
     "sandbox:$sandbox_image_effective" \
     "browser:$browser_image_effective" \
@@ -655,6 +663,12 @@ postgres_password="$(read_secret postgres-password || true)"
 updater_token="$(read_secret updater-token || true)"
 channel_token="$(read_secret channel-auth-token || true)"
 setup_code="$(read_secret dashboard-setup-code || true)"
+business_vault_secret="$(read_secret business-vault-secret || true)"
+existing_business_vault_secret="$(env_value "$install_root/business/.env" BUSINESS_VAULT_SECRET)"
+[[ -n "$existing_business_vault_secret" ]] && business_vault_secret="$existing_business_vault_secret"
+postgres_user="$(env_value "$install_root/agent/.env" POSTGRES_USER)"
+postgres_user="${postgres_user:-nopeus}"
+[[ "$postgres_user" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die 'POSTGRES_USER contains unsupported characters.'
 if [[ "$existing_install" == true ]]; then
   for secret in agent-token vault-secret postgres-password channel-auth-token; do
     [[ -s "$install_root/secrets/$secret" ]] \
@@ -675,6 +689,10 @@ fi
 [[ -n "$postgres_password" ]] || { postgres_password="$(random_hex 24)"; write_secret postgres-password "$postgres_password"; }
 [[ -n "$updater_token" ]] || { updater_token="$(random_hex 32)"; write_secret updater-token "$updater_token"; }
 [[ -n "$channel_token" ]] || { channel_token="$(random_hex 32)"; write_secret channel-auth-token "$channel_token"; }
+[[ -n "$business_vault_secret" ]] || { business_vault_secret="$(random_hex 32)"; write_secret business-vault-secret "$business_vault_secret"; }
+# Persist the v2 vault key in the secrets directory even when it came from an
+# older business/.env, so backups and re-runs keep the same encryption key.
+write_secret business-vault-secret "$business_vault_secret"
 note 'Generated or reused installation secrets (mode 0600).'
 
 merge_env() {
@@ -745,6 +763,15 @@ if [[ "$updater_enabled" == true ]]; then
   updater_token_value="$updater_token"
 fi
 
+# Build the PostgreSQL URL without ever printing the password. Percent-encode
+# it so operator-supplied passwords with URL delimiters still parse.
+postgres_password_encoded="$(python3 - "$postgres_password" <<'PY'
+import sys, urllib.parse
+print(urllib.parse.quote(sys.argv[1], safe=''))
+PY
+)"
+business_database_url="postgres://${postgres_user}:${postgres_password_encoded}@postgres:5432/nopeus_business"
+
 merge_env "$install_root/agent/.env" \
   "NOPEUS_IMAGE_POSTGRES=$POSTGRES_IMAGE" \
   "NOPEUS_IMAGE_CORE=$core_image_effective" \
@@ -765,7 +792,11 @@ merge_env "$install_root/agent/.env" \
 
 merge_env "$install_root/business/.env" \
   "NOPEUS_IMAGE_DASHBOARD=$dashboard_image_effective" \
+  "NOPEUS_IMAGE_DASHBOARD_LEGACY=$dashboard_legacy_image_effective" \
   "NOPEUS_AGENT_NETWORK=$agent_network" \
+  "DATABASE_URL=$business_database_url" \
+  "BUSINESS_VAULT_SECRET=$business_vault_secret" \
+  "BUSINESS_TRUST_PROXY=1" \
   "BUSINESS_AGENT_URL=http://core:4000" \
   "BUSINESS_AGENT_TOKEN=$agent_token" \
   "BUSINESS_CHANNEL_AUTH_TOKEN=$channel_token" \
@@ -775,12 +806,14 @@ merge_env "$install_root/business/.env" \
   "BUSINESS_BIND_PORT=$dashboard_port" \
   "BUSINESS_UPDATER_URL=$updater_url" \
   "BUSINESS_UPDATER_TOKEN=$updater_token_value" \
+  "BUSINESS_MAIL_GATEWAY_URL=" \
   "NOPEUS_UPDATER_HOST=host-gateway"
 
 write_release_manifest() {
   local destination="$install_root/release-manifest.json"
   ensure_regular_target "$destination"
   REL_DASHBOARD="$dashboard_image_effective" \
+  REL_DASHBOARD_LEGACY="$dashboard_legacy_image_effective" \
   REL_AGENT_CORE="$core_image_effective" \
   REL_AGENT_SANDBOX="$sandbox_image_effective" \
   REL_AGENT_BROWSER_POOL="$browser_image_effective" \
@@ -797,6 +830,7 @@ import datetime, json, os, sys, tempfile
 destination = sys.argv[1]
 keys = {
     'dashboard': 'REL_DASHBOARD',
+    'dashboard_legacy': 'REL_DASHBOARD_LEGACY',
     'agent_core': 'REL_AGENT_CORE',
     'agent_sandbox': 'REL_AGENT_SANDBOX',
     'agent_browser_pool': 'REL_AGENT_BROWSER_POOL',
@@ -873,6 +907,64 @@ note 'Starting Agent Core, PostgreSQL and capability services...'
 "${agent_compose[@]}" up -d --wait --wait-timeout 900 --no-build \
   || die 'The Agent stack did not become healthy. Inspect: docker compose -p '"$agent_project"' logs'
 
+psql_scalar() {
+  local database="$1" query="$2"
+  "${agent_compose[@]}" exec -T postgres psql -U "$postgres_user" -d "$database" -tAc "$query" </dev/null
+}
+
+ensure_business_database() {
+  local exists
+  exists="$(psql_scalar postgres "SELECT 1 FROM pg_database WHERE datname = 'nopeus_business'" | tr -d '[:space:]')" \
+    || die 'Could not query PostgreSQL for the nopeus_business database.'
+  if [[ "$exists" == "1" ]]; then
+    note 'PostgreSQL database nopeus_business already exists.'
+    return 0
+  fi
+  note 'Creating PostgreSQL database nopeus_business...'
+  psql_scalar postgres "CREATE DATABASE nopeus_business OWNER \"$postgres_user\"" >/dev/null \
+    || die 'Could not create the nopeus_business database.'
+}
+
+business_volume_has_sqlite() {
+  [[ "$dashboard_image_effective" == *nopeus-business-v2* ]] || return 1
+  docker volume inspect "$dashboard_volume" >/dev/null 2>&1 || return 1
+  docker run --rm --network none --user 0:0 \
+    -v "$dashboard_volume:/data:ro" \
+    --entrypoint sh "$dashboard_image_effective" \
+    -c 'test -s /data/business.sqlite3' >/dev/null 2>&1
+}
+
+business_sqlite_migration_needed() {
+  local rows marker
+  rows="$(psql_scalar nopeus_business "SELECT CASE WHEN to_regclass('public.bus_users') IS NULL THEN 0 ELSE (SELECT count(*) FROM bus_users) END" | tr -d '[:space:]')" \
+    || die 'Could not inspect the Business v2 user table.'
+  marker="$(psql_scalar nopeus_business "SELECT CASE WHEN to_regclass('public.bus_org_settings') IS NULL THEN 0 ELSE (SELECT count(*) FROM bus_org_settings WHERE key = 'migration.sqlite_audit_max_id') END" | tr -d '[:space:]')" \
+    || die 'Could not inspect the Business v1 migration marker.'
+  [[ "$rows" == "0" || "$marker" == "0" ]]
+}
+
+migrate_business_sqlite_if_needed() {
+  if ! business_volume_has_sqlite; then
+    return 0
+  fi
+  if ! business_sqlite_migration_needed; then
+    note 'Business v1 data already migrated; skipping SQLite import.'
+    return 0
+  fi
+  note 'Migrating Business v1 SQLite data into PostgreSQL (read-only source)...'
+  docker run --rm --user 0 --network "$agent_network" \
+    --security-opt no-new-privileges:true --cap-drop ALL \
+    -v "$dashboard_volume:/data:ro" \
+    -e "DATABASE_URL=$business_database_url" \
+    -e "BUSINESS_VAULT_SECRET=$business_vault_secret" \
+    "$dashboard_image_effective" \
+    node dist/migrate-sqlite.js --sqlite /data/business.sqlite3 \
+    || die 'Business v1 SQLite migration failed. The v1 dashboard volume was not modified; inspect the migration output and retry.'
+}
+
+ensure_business_database
+migrate_business_sqlite_if_needed
+
 volume_existed=false
 if docker volume inspect "$dashboard_volume" >/dev/null 2>&1; then volume_existed=true; fi
 note 'Creating the Business dashboard container and network...'
@@ -925,12 +1017,15 @@ read_setup_code_from_volume() {
     --entrypoint cat "$dashboard_image_effective" /var/lib/nopeus-business/enrollment.key 2>/dev/null
 }
 setup_code_print=false
+setup_code_available=false
 if ! docker volume inspect "$dashboard_volume" >/dev/null 2>&1; then
-  die "Dashboard volume '$dashboard_volume' was not created."
-fi
-if [[ "$volume_existed" == false ]]; then
+  # Business v2 keeps no dashboard volume on a fresh install. The Python v1
+  # one-time enrollment key only exists on installations upgraded from v1.
+  note 'Business v2 uses PostgreSQL; no dashboard volume setup code is needed.'
+elif [[ "$volume_existed" == false ]]; then
   seed_setup_code "$setup_code" "$dashboard_volume" || die 'Could not write the one-time dashboard setup code into the dashboard volume.'
   setup_code_print=true
+  setup_code_available=true
 else
   existing_code="$(read_setup_code_from_volume "$dashboard_volume" || true)"
   if [[ -z "$existing_code" ]]; then
@@ -942,6 +1037,7 @@ else
     setup_code="$existing_code"
     if [[ "$partial_install" == true ]]; then setup_code_print=true; fi
   fi
+  setup_code_available=true
 fi
 
 write_manifest() {
@@ -980,6 +1076,7 @@ write_manifest() {
   MANIFEST_BACKUPS_DIR="$install_root/backups" \
   MANIFEST_RELEASE_MANIFEST_URL="$release_manifest_url" \
   MANIFEST_DASHBOARD_IMAGE="$dashboard_image_effective" \
+  MANIFEST_DASHBOARD_LEGACY_IMAGE="$dashboard_legacy_image_effective" \
   MANIFEST_CORE_IMAGE="$core_image_effective" \
   MANIFEST_SANDBOX_IMAGE="$sandbox_image_effective" \
   MANIFEST_BROWSER_IMAGE="$browser_image_effective" \
@@ -1061,6 +1158,7 @@ data = {
     },
     'images': {
         'dashboard': env('MANIFEST_DASHBOARD_IMAGE'),
+        'dashboard_legacy': env('MANIFEST_DASHBOARD_LEGACY_IMAGE'),
         'agent_core': env('MANIFEST_CORE_IMAGE'),
         'agent_sandbox': env('MANIFEST_SANDBOX_IMAGE'),
         'agent_browser_pool': env('MANIFEST_BROWSER_IMAGE'),
@@ -1209,15 +1307,15 @@ note 'Starting the Business dashboard...'
   || die 'The Business dashboard did not become healthy. Inspect: docker compose -p '"$business_project"' logs dashboard'
 
 note 'Verifying dashboard-to-Core connectivity...'
-connectivity_script="import os,urllib.request;url=os.environ['BUSINESS_AGENT_URL'].rstrip('/')+'/v1/healthz';req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['BUSINESS_AGENT_TOKEN']});urllib.request.urlopen(req,timeout=5).read();print('ok')"
+connectivity_script="const u=process.env.BUSINESS_AGENT_URL.replace(/\/+$/,'')+'/v1/healthz';fetch(u,{headers:{Authorization:'Bearer '+process.env.BUSINESS_AGENT_TOKEN}}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(()=>console.log('ok')).catch(e=>{console.error(e.message);process.exit(1)})"
 # Detach stdin: under `curl | bash` the script itself is on stdin, and a
 # Docker exec that consumes stdin would silently end the installer here.
-if ! timeout 30 "${business_compose[@]}" exec -T dashboard python3 -c "$connectivity_script" </dev/null >/dev/null; then
+if ! timeout 30 "${business_compose[@]}" exec -T dashboard node -e "$connectivity_script" </dev/null >/dev/null; then
   die 'The dashboard is healthy but cannot reach Agent Core with the service token. Check the external Agent network attachment.'
 fi
 if [[ "$updater_enabled" == true ]]; then
-  updater_check_script="import os,urllib.request;url=os.environ['BUSINESS_UPDATER_URL'].rstrip('/')+'/v1/status';req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['BUSINESS_UPDATER_TOKEN']});urllib.request.urlopen(req,timeout=5).read();print('ok')"
-  if ! timeout 20 "${business_compose[@]}" exec -T dashboard python3 -c "$updater_check_script" </dev/null >/dev/null; then
+  updater_check_script="const u=process.env.BUSINESS_UPDATER_URL.replace(/\/+$/,'')+'/v1/status';fetch(u,{headers:{Authorization:'Bearer '+process.env.BUSINESS_UPDATER_TOKEN}}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(()=>console.log('ok')).catch(e=>{console.error(e.message);process.exit(1)})"
+  if ! timeout 20 "${business_compose[@]}" exec -T dashboard node -e "$updater_check_script" </dev/null >/dev/null; then
     warn 'The dashboard could not reach the host updater. Updates will show as unavailable. Check the bridge gateway and firewall.'
   else
     note 'Dashboard can reach the host updater.'
@@ -1236,8 +1334,10 @@ printf '\nNopeus is running.\n'
 printf '  Dashboard:  %s\n' "$dashboard_url"
 if [[ "$setup_code_print" == true ]]; then
   printf '  Setup code: %s\n' "$setup_code"
-else
+elif [[ "$setup_code_available" == true ]]; then
   printf '  Setup code: already generated in %s (may have been consumed)\n' "$install_root/secrets/dashboard-setup-code"
+else
+  printf '  Setup code: not used by Business v2 (PostgreSQL identities)\n'
 fi
 if [[ -n "$public_url" ]]; then
   printf '  Public URL: %s\n' "$public_url"

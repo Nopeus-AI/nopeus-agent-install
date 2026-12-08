@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -25,6 +26,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -44,6 +46,7 @@ SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:[-+][A-Za-z0-9.-]+)?$")
 
 IMAGE_ENV = {
     "dashboard": "NOPEUS_IMAGE_DASHBOARD",
+    "dashboard_legacy": "NOPEUS_IMAGE_DASHBOARD_LEGACY",
     "agent_core": "NOPEUS_IMAGE_CORE",
     "agent_sandbox": "NOPEUS_IMAGE_SANDBOX",
     "agent_browser_pool": "NOPEUS_IMAGE_BROWSER_POOL",
@@ -65,7 +68,7 @@ REQUIRED_IMAGE_KEYS = (
 # Images added after the first unified release may be absent from an older
 # installation.json. `nopeus update` fills them from the release manifest, so
 # loading tolerates their absence while still rejecting invalid references.
-OPTIONAL_INSTALL_IMAGE_KEYS = ("agent_apps_runtime",)
+OPTIONAL_INSTALL_IMAGE_KEYS = ("agent_apps_runtime", "dashboard_legacy")
 REQUIRED_AGENT_SERVICES = (
     "postgres",
     "sandbox",
@@ -83,7 +86,13 @@ SECRET_FILES = (
     "dashboard-setup-code",
     "updater-token",
     "channel-auth-token",
+    "business-vault-secret",
 )
+BUSINESS_DATABASE_NAME = "nopeus_business"
+BUSINESS_DATABASE_URL_KEY = "DATABASE_URL"
+BUSINESS_VAULT_KEY = "BUSINESS_VAULT_SECRET"
+BUSINESS_MIGRATION_MARKER = "migration.sqlite_audit_max_id"
+POSTGRES_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 PURGE_PHRASE = "DELETE NOPEUS"
 UNINSTALL_PHRASE = "uninstall nopeus"
 
@@ -262,6 +271,270 @@ def write_env_merge(path: Path, updates: dict[str, str]) -> None:
         if key not in seen:
             output.append(f"{key}={value}")
     atomic_write(path, "\n".join(output).rstrip("\n") + "\n", 0o600)
+
+
+def read_env_value(path: Path, key: str) -> str:
+    if path.is_symlink() or not path.is_file():
+        return ""
+    value = ""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        name, raw = stripped.split("=", 1)
+        name = name.strip()
+        if name.startswith("export "):
+            name = name[7:].strip()
+        if name == key:
+            value = raw.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+    return value
+
+
+def is_business_v2(image: str) -> bool:
+    return "nopeus-business-v2" in image
+
+
+def postgres_settings(inst: dict) -> tuple[str, str]:
+    env_path = Path(inst["agent"]["env"])
+    user = read_env_value(env_path, "POSTGRES_USER") or "nopeus"
+    if not POSTGRES_IDENTIFIER_RE.fullmatch(user):
+        raise NopeusError("POSTGRES_USER contains unsupported characters.")
+    password = read_env_value(env_path, "POSTGRES_PASSWORD")
+    if not password:
+        raise NopeusError(
+            "The Agent environment is missing POSTGRES_PASSWORD; cannot configure Business v2."
+        )
+    return user, password
+
+
+def business_database_url(user: str, password: str) -> str:
+    encoded = urllib.parse.quote(password, safe="")
+    return f"postgres://{user}:{encoded}@postgres:5432/{BUSINESS_DATABASE_NAME}"
+
+
+def ensure_business_vault_secret(root: Path, inst: dict) -> str:
+    current = read_env_value(Path(inst["business"]["env"]), BUSINESS_VAULT_KEY)
+    secret_path = root / "secrets" / "business-vault-secret"
+    stored = ""
+    if secret_path.is_file() and not secret_path.is_symlink():
+        try:
+            stored = secret_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            stored = ""
+    value = current if len(current) >= 16 else stored if len(stored) >= 16 else ""
+    if not value:
+        value = secrets.token_hex(32)
+    atomic_write(secret_path, value + "\n", 0o600)
+    return value
+
+
+def postgres_scalar(inst: dict, user: str, database: str, query: str) -> str:
+    result = run(
+        compose_command(
+            inst,
+            "agent",
+            "exec",
+            "-T",
+            "postgres",
+            "psql",
+            "-U",
+            user,
+            "-d",
+            database,
+            "-tAc",
+            query,
+        ),
+        timeout=60,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip() or "psql failed"
+        raise NopeusError(f"PostgreSQL query failed: {detail}")
+    return (result.stdout or "").strip()
+
+
+def ensure_business_database(inst: dict, user: str) -> None:
+    start = run(
+        compose_command(
+            inst,
+            "agent",
+            "up",
+            "-d",
+            "--wait",
+            "--wait-timeout",
+            "180",
+            "postgres",
+        ),
+        timeout=240,
+    )
+    if start.returncode != 0:
+        raise NopeusError(
+            "Could not start PostgreSQL for the Business database: "
+            + (start.stderr or "").strip()
+        )
+    exists = postgres_scalar(
+        inst, user, "postgres", f"SELECT 1 FROM pg_database WHERE datname = '{BUSINESS_DATABASE_NAME}'"
+    )
+    if exists == "1":
+        return
+    create = run(
+        compose_command(
+            inst,
+            "agent",
+            "exec",
+            "-T",
+            "postgres",
+            "psql",
+            "-U",
+            user,
+            "-d",
+            "postgres",
+            "-tAc",
+            f'CREATE DATABASE {BUSINESS_DATABASE_NAME} OWNER "{user}"',
+        ),
+        timeout=120,
+    )
+    if create.returncode == 0:
+        return
+    # A concurrent first boot may have created it already. Recheck before
+    # treating the idempotent bootstrap as a failure.
+    exists = postgres_scalar(
+        inst, user, "postgres", f"SELECT 1 FROM pg_database WHERE datname = '{BUSINESS_DATABASE_NAME}'"
+    )
+    if exists != "1":
+        detail = (create.stderr or "").strip() or "CREATE DATABASE failed"
+        raise NopeusError(f"Could not create the {BUSINESS_DATABASE_NAME} database: {detail}")
+
+
+def prepare_business_environment(root: Path, inst: dict) -> dict:
+    user, password = postgres_settings(inst)
+    ensure_business_database(inst, user)
+    # Confirm the new database accepts a connection before writing DATABASE_URL
+    # and before the SQLite importer creates its schema.
+    postgres_scalar(inst, user, BUSINESS_DATABASE_NAME, "SELECT 1")
+    vault = ensure_business_vault_secret(root, inst)
+    database_url = business_database_url(user, password)
+    write_env_merge(
+        Path(inst["business"]["env"]),
+        {
+            BUSINESS_DATABASE_URL_KEY: database_url,
+            BUSINESS_VAULT_KEY: vault,
+            "BUSINESS_TRUST_PROXY": "1",
+        },
+    )
+    return {
+        "user": user,
+        "password": password,
+        "database_url": database_url,
+        "vault": vault,
+    }
+
+
+def business_dashboard_volume(inst: dict) -> str:
+    return f"{inst['business']['project']}_dashboard-data"
+
+
+def business_volume_has_sqlite(inst: dict, image: str) -> bool:
+    if not is_business_v2(image):
+        return False
+    volume = business_dashboard_volume(inst)
+    inspect = run(["docker", "volume", "inspect", volume], timeout=30)
+    if inspect.returncode != 0:
+        return False
+    probe = run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--user",
+            "0:0",
+            "-v",
+            f"{volume}:/data:ro",
+            "--entrypoint",
+            "sh",
+            image,
+            "-c",
+            "test -s /data/business.sqlite3",
+        ],
+        timeout=120,
+    )
+    return probe.returncode == 0
+
+
+def business_sqlite_migration_needed(inst: dict, user: str) -> bool:
+    rows = postgres_scalar(
+        inst,
+        user,
+        BUSINESS_DATABASE_NAME,
+        "SELECT CASE WHEN to_regclass('public.bus_users') IS NULL "
+        "THEN 0 ELSE (SELECT count(*) FROM bus_users) END",
+    )
+    marker = postgres_scalar(
+        inst,
+        user,
+        BUSINESS_DATABASE_NAME,
+        "SELECT CASE WHEN to_regclass('public.bus_org_settings') IS NULL "
+        "THEN 0 ELSE (SELECT count(*) FROM bus_org_settings "
+        f"WHERE key = '{BUSINESS_MIGRATION_MARKER}') END",
+    )
+    return rows in ("", "0") or marker in ("", "0")
+
+
+def migrate_business_sqlite(inst: dict, image: str, settings: dict) -> None:
+    if not business_volume_has_sqlite(inst, image):
+        return
+    if not business_sqlite_migration_needed(inst, settings["user"]):
+        log("Business v1 SQLite data is already present in PostgreSQL; skipping import.")
+        return
+    network = str(
+        (inst.get("networks") or {}).get("agent_internal")
+        or f"{inst['agent']['project']}_internal"
+    )
+    if not re.fullmatch(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$", network):
+        raise NopeusError("The recorded Agent internal network name is invalid.")
+    volume = business_dashboard_volume(inst)
+    log("Migrating Business v1 SQLite data into PostgreSQL (read-only source)...")
+    result = run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--user",
+            "0",
+            "--network",
+            network,
+            "--security-opt",
+            "no-new-privileges:true",
+            "--cap-drop",
+            "ALL",
+            "-v",
+            f"{volume}:/data:ro",
+            "-e",
+            f"{BUSINESS_DATABASE_URL_KEY}={settings['database_url']}",
+            "-e",
+            f"{BUSINESS_VAULT_KEY}={settings['vault']}",
+            image,
+            "node",
+            "dist/migrate-sqlite.js",
+            "--sqlite",
+            "/data/business.sqlite3",
+        ],
+        timeout=1800,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip() or "migration failed"
+        detail = detail.replace(settings["password"], "***").replace(
+            settings["database_url"], "***"
+        )
+        raise NopeusError(f"Business v1 SQLite migration failed: {detail}")
+    log("Business v1 SQLite data imported into PostgreSQL.")
 
 
 @contextlib.contextmanager
@@ -609,6 +882,77 @@ def read_manifest_source(source: str) -> dict:
     return data
 
 
+def read_release_asset(source: str, relative: str) -> bytes:
+    """Read a sibling asset of the release manifest (bounded, no redirects off-host)."""
+    if source.startswith(("https://", "http://")):
+        url = urllib.parse.urljoin(source, relative)
+        request = urllib.request.Request(
+            url, headers={"User-Agent": f"Nopeus/{INSTALLER_VERSION}"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                raw = response.read(1024 * 1024 + 1)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise NopeusError(f"Could not download {url}: {exc}") from exc
+    else:
+        path = Path(source).expanduser()
+        if not path.is_absolute():
+            path = Path.cwd() / path
+        asset = path.parent / relative
+        try:
+            if asset.is_symlink() or not asset.is_file():
+                raise NopeusError(f"Release asset is not a regular file: {asset}")
+            raw = asset.read_bytes()
+        except NopeusError:
+            raise
+        except OSError as exc:
+            raise NopeusError(f"Could not read {asset}: {exc}") from exc
+    if len(raw) > 1024 * 1024:
+        raise NopeusError(f"Release asset {relative} is larger than 1 MiB")
+    return raw
+
+
+def refresh_compose_templates(inst: dict, source: str, *, required: bool) -> bool:
+    """Refresh managed Compose templates from the release manifest location.
+
+    `nopeus update` must be able to move a Python v1 installation onto the
+    Business v2 template. A release that changes the container runtime (such as
+    the v1 -> v2 switch) requires the template download; other updates keep the
+    installed templates if the release does not publish siblings.
+    """
+    templates = (
+        ("agent", "compose.agent.yaml", "# Nopeus unified managed compose: Agent v1"),
+        ("business", "compose.business.yaml", "# Nopeus unified managed compose: Business dashboard"),
+    )
+    refreshed = 0
+    for layer, relative, marker in templates:
+        try:
+            raw = read_release_asset(source, relative)
+            text = raw.decode("utf-8")
+        except (NopeusError, UnicodeDecodeError) as exc:
+            if required:
+                raise NopeusError(
+                    f"Could not download the Business v2 {layer} Compose template: {exc}"
+                ) from exc
+            continue
+        if marker not in "\n".join(text.splitlines()[:4]):
+            if required:
+                raise NopeusError(f"Downloaded {relative} is not the expected Nopeus template.")
+            continue
+        target = Path(inst[layer]["compose"])
+        if target.is_file() and not target.is_symlink():
+            try:
+                if target.read_text(encoding="utf-8") == text:
+                    continue
+            except OSError:
+                pass
+        atomic_write(target, text, 0o600)
+        refreshed += 1
+    if refreshed:
+        log(f"Refreshed {refreshed} managed Compose template(s).")
+    return refreshed > 0
+
+
 def validate_release_manifest(data: dict) -> dict:
     if data.get("schema") != "nopeus.release-manifest/v1" or data.get("schema_version") != 1:
         raise UsageError("Release manifest schema must be nopeus.release-manifest/v1")
@@ -718,14 +1062,14 @@ def ensure_docker() -> None:
 
 def wait_dashboard_connectivity(inst: dict) -> None:
     script = (
-        "import os,urllib.request;"
-        "url=os.environ['BUSINESS_AGENT_URL'].rstrip('/')+'/v1/healthz';"
-        "req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['BUSINESS_AGENT_TOKEN']});"
-        "urllib.request.urlopen(req,timeout=5).read();"
-        "print('core reachable')"
+        "const u=process.env.BUSINESS_AGENT_URL.replace(/\\/+$/,'')+'/v1/healthz';"
+        "fetch(u,{headers:{Authorization:'Bearer '+process.env.BUSINESS_AGENT_TOKEN}})"
+        ".then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})"
+        ".then(()=>console.log('core reachable'))"
+        ".catch(e=>{console.error(e.message);process.exit(1)})"
     )
     result = run(
-        compose_command(inst, "business", "exec", "-T", "dashboard", "python3", "-c", script),
+        compose_command(inst, "business", "exec", "-T", "dashboard", "node", "-e", script),
         timeout=30,
     )
     if result.returncode != 0:
@@ -735,16 +1079,16 @@ def wait_dashboard_connectivity(inst: dict) -> None:
 
 def wait_updater_connectivity(inst: dict) -> None:
     script = (
-        "import os,urllib.request;"
-        "url=os.environ.get('BUSINESS_UPDATER_URL','');"
-        "token=os.environ.get('BUSINESS_UPDATER_TOKEN','');"
-        "assert url and token, 'updater is not configured';"
-        "req=urllib.request.Request(url.rstrip('/')+'/v1/status',headers={'Authorization':'Bearer '+token});"
-        "urllib.request.urlopen(req,timeout=5).read();"
-        "print('updater reachable')"
+        "const u=(process.env.BUSINESS_UPDATER_URL||'').replace(/\\/+$/,'');"
+        "const t=process.env.BUSINESS_UPDATER_TOKEN||'';"
+        "if(!u||!t){console.error('updater is not configured');process.exit(1)};"
+        "fetch(u+'/v1/status',{headers:{Authorization:'Bearer '+t}})"
+        ".then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})"
+        ".then(()=>console.log('updater reachable'))"
+        ".catch(e=>{console.error(e.message);process.exit(1)})"
     )
     result = run(
-        compose_command(inst, "business", "exec", "-T", "dashboard", "python3", "-c", script),
+        compose_command(inst, "business", "exec", "-T", "dashboard", "node", "-e", script),
         timeout=30,
     )
     if result.returncode != 0:
@@ -1961,9 +2305,15 @@ def command_update(args, root: Path) -> int:
         previous["backup"] = str(backup_destination)
         save_json(root / "previous-update.json", previous, 0o600)
         previous_env: dict[str, str] = {}
+        previous_compose: dict[str, str] = {}
         for layer in ("agent", "business"):
             env_path = Path(inst[layer]["env"])
             previous_env[layer] = env_path.read_text(encoding="utf-8")
+            compose_path = Path(inst[layer]["compose"])
+            if compose_path.is_file() and not compose_path.is_symlink():
+                previous_compose[layer] = compose_path.read_text(encoding="utf-8")
+        target_dashboard_image = check["manifest"]["images"]["dashboard"]
+        legacy_business = not is_business_v2(inst["images"].get("dashboard", ""))
         updates = {
             IMAGE_ENV[key]: check["manifest"]["images"][key]
             for key in check["manifest"]["images"]
@@ -1971,8 +2321,17 @@ def command_update(args, root: Path) -> int:
         }
         containers_changed = False
         try:
+            if legacy_business and is_business_v2(target_dashboard_image):
+                log("Switching the Business layer to the v2 Node template...")
+            refresh_compose_templates(
+                inst,
+                source,
+                required=legacy_business and is_business_v2(target_dashboard_image),
+            )
             for layer in ("agent", "business"):
                 write_env_merge(Path(inst[layer]["env"]), updates)
+            log("Preparing the Business v2 PostgreSQL database...")
+            business_settings = prepare_business_environment(root, inst)
             validate_compose(inst)
             log("Pulling pinned images...")
             step("pull", "running")
@@ -1983,6 +2342,9 @@ def command_update(args, root: Path) -> int:
                         f"Could not pull the {layer} images: {pull.stderr.strip()}"
                     )
             step("pull", "succeeded")
+            migrate_business_sqlite(
+                inst, check["manifest"]["images"]["dashboard"], business_settings
+            )
             log("Updating the Business dashboard...")
             step("dashboard", "running", check["manifest"]["release"])
             containers_changed = True
@@ -2044,6 +2406,10 @@ def command_update(args, root: Path) -> int:
             if not containers_changed:
                 for layer in ("agent", "business"):
                     atomic_write(Path(inst[layer]["env"]), previous_env[layer], 0o600)
+                    if layer in previous_compose:
+                        atomic_write(
+                            Path(inst[layer]["compose"]), previous_compose[layer], 0o600
+                        )
             raise
         inst["release"] = check["manifest"]["release"]
         inst["images"] = {**inst.get("images", {}), **check["manifest"]["images"]}
@@ -2486,6 +2852,15 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("--yes", action="store_true", help="unattended (updates always create a backup)")
     update.set_defaults(func=None)
 
+    # `upgrade` is an explicit alias for operators following the migration
+    # guide; both paths run the same backup, compatibility and health gate.
+    upgrade = sub.add_parser("upgrade", help="alias for update")
+    upgrade.add_argument("--check", action="store_true", help="report versions without changing anything")
+    upgrade.add_argument("--manifest", help="release manifest URL or local file")
+    upgrade.add_argument("--backup", help="backup destination directory")
+    upgrade.add_argument("--yes", action="store_true", help="unattended (updates always create a backup)")
+    upgrade.set_defaults(func=None)
+
     setup = sub.add_parser("setup", help="guided domain and web onboarding")
     setup.add_argument("--reconfigure", action="store_true", help="change the dashboard domain or access mode")
     setup.set_defaults(func=command_setup)
@@ -2550,7 +2925,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     root = resolve_root(args.install_root)
     try:
-        if args.command == "update":
+        if args.command in ("update", "upgrade"):
             if args.check:
                 return command_check(args, root)
             return command_update(args, root)

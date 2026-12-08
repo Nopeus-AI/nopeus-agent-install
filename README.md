@@ -8,7 +8,7 @@ This repository packages the customer installation and host lifecycle tooling fo
 
 | Installer | What It Installs | Documentation |
 | --- | --- | --- |
-| **Unified Business + Agent Stack (Default)** | Full customer deployment: `nopeus-business` dashboard + `nopeus-agent-v1` stack (`postgres`, `core`, `sandbox`, `browser-pool`, `channel-gateway`, `media`) + Caddy/Coolify TLS wizard + systemd `nopeus-updater` + `nopeus` CLI | [`unified/README.md`](unified/README.md) |
+| **Unified Business v2 + Agent Stack (Default)** | Full customer deployment: `nopeus-business-v2` dashboard (React 19 + Fastify/Node 22 + PostgreSQL) + `nopeus-agent-v1` stack (`postgres`, `core`, `sandbox`, `browser-pool`, `channel-gateway`, `media`, `apps-runtime`) + Caddy/Coolify TLS wizard + systemd `nopeus-updater` + `nopeus` CLI. Upgrades Python v1 SQLite installations in place. | [`unified/README.md`](unified/README.md) |
 | **Standalone Agent `v1` (No Dashboard)** | Bare `nopeus-agent-v1` runtime + `nopeus-agent` CLI (for direct CLI/channel usage or custom `/v1` integrations) | [`v1/README.md`](v1/README.md) |
 
 ## Quick Commands

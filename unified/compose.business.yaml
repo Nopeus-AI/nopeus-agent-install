@@ -1,19 +1,25 @@
-# Nopeus unified managed compose: Business dashboard
-# The dashboard joins the Agent internal network for Core access and its own
-# non-internal network for OAuth, Nightmail, provider and package egress.
+# Nopeus unified managed compose: Business dashboard (v2)
+# Business v2 is a React 19 SPA served by a Fastify/Node 22 control plane that
+# stores identity, IAM and app state in PostgreSQL. The dashboard joins the
+# Agent internal network for Core access and its own non-internal network for
+# OAuth, Nightmail, provider and package egress.
 # The only host port is the dashboard, bound to 127.0.0.1 by default.
 services:
   dashboard:
-    image: ${NOPEUS_IMAGE_DASHBOARD:-ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:a847bd0ded1effb9344319a5f5f1eeeb01dd6e246db0f2360636e8ecdce36f55}
+    image: ${NOPEUS_IMAGE_DASHBOARD:-ghcr.io/nopeus-ai/nopeus-business-v2@sha256:da22cf7a54b3c25984cbb862d97cc29bdc9f6568b53020df54271d387fa22b99}
     restart: unless-stopped
     init: true
-    command: ["sh", "/app/business/core-entrypoint.sh"]
+    # No entrypoint or command override: Dockerfile.v2 ships
+    # CMD ["node", "dist/index.js"].
     environment:
+      NODE_ENV: production
+      PORT: "8080"
       BUSINESS_HOST: 0.0.0.0
-      BUSINESS_PORT: "8080"
-      BUSINESS_DATA_DIR: /var/lib/nopeus-business
-      BUSINESS_PROFILES_FILE: /var/lib/nopeus-business/profiles.json
-      BUSINESS_ENROLLMENT_FILE: /var/lib/nopeus-business/enrollment.key
+      BUSINESS_WEB_DIST: /app/web/dist
+      # Business v2 stores its control-plane data in the shared PostgreSQL
+      # cluster (database nopeus_business), never in Python-era SQLite.
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      BUSINESS_VAULT_SECRET: ${BUSINESS_VAULT_SECRET:?Set BUSINESS_VAULT_SECRET}
       BUSINESS_AGENT_URL: ${BUSINESS_AGENT_URL:-http://core:4000}
       BUSINESS_AGENT_TOKEN: ${BUSINESS_AGENT_TOKEN:?Set BUSINESS_AGENT_TOKEN}
       # Apps catalog reads reach the Layer 3 apps-runtime over the shared Agent
@@ -23,17 +29,13 @@ services:
       # Trust Caddy/Traefik forwarding headers so rate limiting sees the real
       # client address instead of the proxy.
       BUSINESS_TRUST_PROXY: "${BUSINESS_TRUST_PROXY:-1}"
+      BUSINESS_COOKIE_SECURE: "${BUSINESS_COOKIE_SECURE:-1}"
+      BUSINESS_AUTO_MIGRATE: "1"
       BUSINESS_PUBLIC_URL: ${BUSINESS_PUBLIC_URL:-}
       BUSINESS_CHANNEL_AUTH_TOKEN: ${BUSINESS_CHANNEL_AUTH_TOKEN:-}
       BUSINESS_UPDATER_URL: ${BUSINESS_UPDATER_URL:-}
       BUSINESS_UPDATER_TOKEN: ${BUSINESS_UPDATER_TOKEN:-}
-      NIGHTMAIL_API_KEY: ${NIGHTMAIL_API_KEY:-}
-      NIGHTMAIL_API_KEY_FILE: ${NIGHTMAIL_API_KEY_FILE:-}
-      NIGHTMAIL_FROM: "${NIGHTMAIL_FROM:-Nopeus Business <no-reply@nopeus.xyz>}"
-      NIGHTMAIL_BASE_URL: ${NIGHTMAIL_BASE_URL:-https://nightmail.dev}
-      BUSINESS_DEMO_MODE: "0"
-      BUSINESS_COOKIE_SECURE: ${BUSINESS_COOKIE_SECURE:-1}
-      BUSINESS_TELEMETRY_ENABLED: "0"
+      BUSINESS_MAIL_GATEWAY_URL: ${BUSINESS_MAIL_GATEWAY_URL:-}
     ports:
       - "${BUSINESS_BIND_ADDRESS:-127.0.0.1}:${BUSINESS_BIND_PORT:-8080}:8080"
     extra_hosts:
@@ -41,6 +43,45 @@ services:
       # that the host updater binds to, so the dashboard reaches the updater
       # without exposing it on a public interface.
       - "host.docker.internal:${NOPEUS_UPDATER_HOST:-host-gateway}"
+    networks:
+      - agent-internal
+      - egress
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 512m
+    healthcheck:
+      # wget is part of the Alpine base image; the Node runtime has no Python.
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+  # Opt-in bridge for installations that still need the Python v1 IMAP mail
+  # gateway. Fresh installs never enable this profile, so a normal Business v2
+  # deployment runs zero Python containers. The legacy dashboard keeps using
+  # the SQLite volume until the operator retires the mailbox gateway.
+  mail-gateway:
+    profiles: [legacy-mail-gateway]
+    image: ${NOPEUS_IMAGE_DASHBOARD_LEGACY:-ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9c080259bc40d1aec2df112a18bc8eab9e0db0a22b60059419470e50ea0ca73b}
+    restart: unless-stopped
+    init: true
+    environment:
+      BUSINESS_HOST: 127.0.0.1
+      BUSINESS_PORT: "8080"
+      BUSINESS_DATA_DIR: /var/lib/nopeus-business
+      BUSINESS_PROFILES_FILE: /var/lib/nopeus-business/profiles.json
+      BUSINESS_ENROLLMENT_FILE: /var/lib/nopeus-business/enrollment.key
+      BUSINESS_AGENT_URL: ${BUSINESS_AGENT_URL:-http://core:4000}
+      BUSINESS_AGENT_TOKEN: ${BUSINESS_AGENT_TOKEN:?Set BUSINESS_AGENT_TOKEN}
+      BUSINESS_CHANNEL_AUTH_TOKEN: ${BUSINESS_CHANNEL_AUTH_TOKEN:-}
+      NIGHTMAIL_API_KEY: ${NIGHTMAIL_API_KEY:-}
+      NIGHTMAIL_API_KEY_FILE: ${NIGHTMAIL_API_KEY_FILE:-}
+      NIGHTMAIL_FROM: "${NIGHTMAIL_FROM:-Nopeus Business <no-reply@nopeus.xyz>}"
+      NIGHTMAIL_BASE_URL: ${NIGHTMAIL_BASE_URL:-https://nightmail.dev}
     volumes:
       - dashboard-data:/var/lib/nopeus-business
     networks:
@@ -50,6 +91,8 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    pids_limit: 256
+    mem_limit: 512m
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
       interval: 15s
@@ -79,13 +122,16 @@ services:
       - no-new-privileges:true
 
 volumes:
+  # Retained for v1 -> v2 SQLite migration and the optional legacy mail
+  # gateway. Business v2 itself has no dashboard volume.
   dashboard-data:
   caddy-data:
   caddy-config:
 
 networks:
   # Existing network created by the Agent Compose project. The dashboard must
-  # join it to resolve and authenticate to http://core:4000.
+  # join it to resolve and authenticate to http://core:4000 and to reach the
+  # shared PostgreSQL service as postgres:5432.
   agent-internal:
     external: true
     name: ${NOPEUS_AGENT_NETWORK:?Set NOPEUS_AGENT_NETWORK}

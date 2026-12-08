@@ -149,8 +149,11 @@ CHANNEL_AUTH_TOKEN=ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 CHANNEL_AUTH_URL=http://dashboard:8080/api/internal/channel-authorize
 EOF
   cat >"$envdir/business.env" <<'EOF'
-NOPEUS_IMAGE_DASHBOARD=ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:a847bd0ded1effb9344319a5f5f1eeeb01dd6e246db0f2360636e8ecdce36f55
+NOPEUS_IMAGE_DASHBOARD=ghcr.io/nopeus-ai/nopeus-business-v2@sha256:da22cf7a54b3c25984cbb862d97cc29bdc9f6568b53020df54271d387fa22b99
+NOPEUS_IMAGE_DASHBOARD_LEGACY=ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9c080259bc40d1aec2df112a18bc8eab9e0db0a22b60059419470e50ea0ca73b
 NOPEUS_AGENT_NETWORK=nopeus-agent-v1_internal
+DATABASE_URL=postgres://nopeus:cccccccccccccccccccccccc@postgres:5432/nopeus_business
+BUSINESS_VAULT_SECRET=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 BUSINESS_AGENT_URL=http://core:4000
 BUSINESS_AGENT_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 BUSINESS_CHANNEL_AUTH_TOKEN=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
@@ -160,14 +163,17 @@ BUSINESS_BIND_ADDRESS=127.0.0.1
 BUSINESS_BIND_PORT=8080
 BUSINESS_UPDATER_URL=http://host.docker.internal:18775
 BUSINESS_UPDATER_TOKEN=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+BUSINESS_MAIL_GATEWAY_URL=
 NOPEUS_UPDATER_HOST=172.18.0.1
 EOF
   "$real_docker" compose --env-file "$envdir/agent.env" -f "$repo/unified/compose.agent.yaml" config --format json >"$work/agent.json"
   "$real_docker" compose --env-file "$envdir/business.env" -f "$repo/unified/compose.business.yaml" config --format json >"$work/business.json"
-  python3 - "$work/agent.json" "$work/business.json" <<'PY'
+  "$real_docker" compose --env-file "$envdir/business.env" -f "$repo/unified/compose.business.yaml" --profile legacy-mail-gateway config --format json >"$work/business-legacy.json"
+  python3 - "$work/agent.json" "$work/business.json" "$work/business-legacy.json" <<'PY'
 import json, sys
 agent = json.load(open(sys.argv[1]))
 business = json.load(open(sys.argv[2]))
+legacy = json.load(open(sys.argv[3]))
 for name, service in agent['services'].items():
     assert not service.get('ports'), f'Agent service {name} publishes a host port'
     assert '@sha256:' in service['image'], f'Agent service {name} is not digest-pinned'
@@ -190,17 +196,46 @@ core_env = agent['services']['core']['environment']
 assert core_env['APPS_RUNTIME_URL'] == 'http://apps-runtime:4050', core_env
 assert core_env['APPS_RUNTIME_TOKEN'] == agent['services']['apps-runtime']['environment']['APPS_RUNTIME_TOKEN'], core_env
 assert 'apps-runtime' in agent['services']['core']['depends_on'], agent['services']['core']['depends_on']
+
 dashboard = business['services']['dashboard']
-assert dashboard['environment']['APPS_RUNTIME_URL'] == 'http://apps-runtime:4050', dashboard['environment']
-assert dashboard['environment']['APPS_RUNTIME_TOKEN'] == dashboard['environment']['BUSINESS_AGENT_TOKEN'], dashboard['environment']
-assert dashboard['environment']['BUSINESS_TRUST_PROXY'] == '1', dashboard['environment']
+env = dashboard['environment']
+assert dashboard['image'].endswith('nopeus-business-v2@sha256:da22cf7a54b3c25984cbb862d97cc29bdc9f6568b53020df54271d387fa22b99'), dashboard['image']
+assert not dashboard.get('command') and not dashboard.get('entrypoint'), dashboard
+assert env['NODE_ENV'] == 'production', env
+assert env['PORT'] == '8080', env
+assert env['BUSINESS_HOST'] == '0.0.0.0', env
+assert env['BUSINESS_WEB_DIST'] == '/app/web/dist', env
+assert env['DATABASE_URL'] == 'postgres://nopeus:cccccccccccccccccccccccc@postgres:5432/nopeus_business', env
+assert env['BUSINESS_VAULT_SECRET'].startswith('ffffffff'), env
+assert env['BUSINESS_AUTO_MIGRATE'] == '1', env
+assert env['BUSINESS_MAIL_GATEWAY_URL'] == '', env
+assert env['APPS_RUNTIME_URL'] == 'http://apps-runtime:4050', env
+assert env['APPS_RUNTIME_TOKEN'] == env['BUSINESS_AGENT_TOKEN'], env
+assert env['BUSINESS_TRUST_PROXY'] == '1', env
 assert len(dashboard['ports']) == 1, dashboard['ports']
 assert dashboard['ports'][0]['host_ip'] == '127.0.0.1', dashboard['ports']
 assert set(dashboard['networks']) >= {'agent-internal', 'egress'}, dashboard['networks']
-assert '@sha256:' in dashboard['image'], dashboard['image']
+assert not dashboard.get('volumes'), dashboard.get('volumes')
+assert dashboard.get('pids_limit') == 256, dashboard.get('pids_limit')
+assert int(dashboard.get('mem_limit')) == 512 * 1024 * 1024, dashboard.get('mem_limit')
+assert dashboard.get('init') is True, dashboard.get('init')
+assert dashboard.get('restart') == 'unless-stopped', dashboard.get('restart')
 assert any(opt == 'no-new-privileges:true' for opt in dashboard.get('security_opt', []))
+assert dashboard.get('cap_drop') == ['ALL'], dashboard.get('cap_drop')
+assert dashboard['healthcheck']['test'][:2] == ['CMD', 'wget'], dashboard['healthcheck']
 assert not any('docker.sock' in str(volume) for volume in dashboard.get('volumes', []))
 assert any('host.docker.internal:172.18.0.1' in item or 'host.docker.internal=172.18.0.1' in item for item in dashboard.get('extra_hosts', []))
+
+# Fresh installs render no Python containers unless the legacy mail gateway
+# profile is explicitly enabled.
+assert 'mail-gateway' not in business['services'], business['services'].keys()
+legacy_service = legacy['services']['mail-gateway']
+assert legacy_service['profiles'] == ['legacy-mail-gateway'], legacy_service
+assert not legacy_service.get('ports'), legacy_service.get('ports')
+assert 'nopeus-business-dashboard@sha256:' in legacy_service['image'], legacy_service['image']
+assert legacy_service.get('volumes'), legacy_service
+assert legacy_service.get('pids_limit') == 256, legacy_service.get('pids_limit')
+assert any(opt == 'no-new-privileges:true' for opt in legacy_service.get('security_opt', []))
 print('compose template assertions passed')
 PY
 else

@@ -1,13 +1,20 @@
 # Unified Nopeus installer and lifecycle
 
-Status: pilot implementation slice for one Agent Core + Business dashboard
+Status: pilot implementation slice for one Agent Core + Business v2 dashboard
 deployment on one Linux x86-64 Docker host. It replaces the earlier split
 installers for new customer deployments while keeping the standalone Agent
 installer available for Agent-only installations.
 
+Business v2 is the default dashboard: a React 19 SPA served by a Fastify/Node 22
+control plane that stores identity, IAM, audit and app state in PostgreSQL. A
+fresh install runs **zero Python containers**. The Python v1 dashboard is only
+pulled for the opt-in `legacy-mail-gateway` profile used while old IMAP mailbox
+gateways are retired.
+
 The installer does **not** create a company, administrator, employee, agent,
 DNS record or TLS certificate. It installs infrastructure and prints the
-dashboard URL and the one-time setup code.
+dashboard URL (plus the one-time setup code only when a legacy v1 volume needs
+one).
 
 ## Install
 
@@ -64,14 +71,63 @@ The first run generates:
 - `NOPEUS_AGENT_TOKEN`
 - `NOPEUS_VAULT_SECRET`
 - PostgreSQL password
+- Business v2 vault key (`BUSINESS_VAULT_SECRET`, 64 hex characters)
 - dashboard one-time setup code
 - updater bearer token
 - Business channel authorization token
 
-Only the dashboard URL and setup code are printed. All secrets are stored under
-`<install-root>/secrets` with mode `0600` and are never written to this
+It also creates the PostgreSQL database `nopeus_business`, owned by
+`POSTGRES_USER`, in the shared Agent cluster. Only the dashboard URL and (for
+legacy v1 volume upgrades) the setup code are printed. All secrets are stored
+under `<install-root>/secrets` with mode `0600` and are never written to this
 repository. Re-running the installer reuses them; it does not rotate the vault
-secret.
+keys.
+
+## Business v2 and v1 upgrades
+
+Business v2 uses PostgreSQL database `nopeus_business` in the shared Agent
+cluster. The installer creates it idempotently, writes
+`DATABASE_URL=postgres://<POSTGRES_USER>:<POSTGRES_PASSWORD>@postgres:5432/nopeus_business`
+and a 64-hex `BUSINESS_VAULT_SECRET` into `<install-root>/business/.env`, and
+keeps `BUSINESS_TRUST_PROXY=1` for Caddy/Traefik. Existing vault keys are
+preserved across re-runs and updates.
+
+Upgrading an existing Python v1 installation is automatic and zero-data-loss:
+
+1. `nopeus update` (or `nopeus upgrade`) takes a full backup first.
+2. It refreshes the managed Compose templates, creates `nopeus_business` and
+   writes the v2 environment without rotating secrets.
+3. If the `nopeus-business_dashboard-data` volume contains `business.sqlite3`
+   and PostgreSQL has no v2 users (or no migration marker), it runs a one-shot
+   read-only import:
+
+   ```sh
+   docker run --rm --user 0 --network nopeus-agent-v1_internal \
+     -v nopeus-business_dashboard-data:/data:ro \
+     -e DATABASE_URL=... -e BUSINESS_VAULT_SECRET=... \
+     <business-v2-image> \
+     node dist/migrate-sqlite.js --sqlite /data/business.sqlite3
+   ```
+
+4. Only then does it start the Business v2 dashboard and run health checks.
+
+The importer is idempotent and never modifies the v1 volume. Keep the volume and
+the pre-update backup until you have verified users, roles, app connections and
+audit history in v2.
+
+### Legacy IMAP mail gateway
+
+Installations that have not yet retired old Python IMAP gateway mailboxes can
+run the opt-in legacy dashboard alongside Business v2:
+
+```sh
+docker compose -p nopeus-business --env-file /opt/nopeus/business/.env \
+  -f /opt/nopeus/business/compose.yaml --profile legacy-mail-gateway up -d mail-gateway
+```
+
+`mail-gateway` has no host ports, uses the legacy dashboard image, and mounts
+`dashboard-data`. Fresh installs never enable it, so a normal deployment runs
+zero Python containers.
 
 ## Topology
 
@@ -79,26 +135,33 @@ secret.
 host
   nopeus-agent-v1 project                    nopeus-business project
   -----------------------------------        ------------------------------
-  postgres      (internal only)              dashboard  (only host port)
+  postgres      (internal only)              dashboard  (Business v2, only host port)
   sandbox       (internal + egress)              | 127.0.0.1:8080
   browser-pool  (internal + egress)              |
   channel-gw    (internal + egress)              +-- nopeus-business_egress
   media         (internal + egress)              |   (OAuth, Nightmail,
-  core          (internal + egress)              |    providers, updater)
+  apps-runtime  (internal + egress)              |    providers, updater)
+  core          (internal + egress)              |
   desktop       (optional profile)               |
                                                   +-- caddy:80/443 (optional TLS)
                                                   |     -> dashboard:8080
                                              agent-internal (external)
-                                                 |
-                                                 +-- core:4000
+                                                  |
+                                                  +-- core:4000
+                                                  +-- postgres:5432
+                                                     (nopeus_agent,
+                                                      nopeus_business)
+
+  optional profile: mail-gateway (Python v1) -> dashboard-data volume
 ```
 
-- Agent Core, PostgreSQL, sandbox, browser pool, channel gateway and media have
-  **no host ports**.
-- The dashboard joins the Agent internal network to reach `http://core:4000`
-  and a separate outbound-capable network for OAuth, Nightmail and model
-  provider traffic.
-- The dashboard does **not** receive the Docker socket.
+- Agent Core, PostgreSQL, sandbox, browser pool, channel gateway, media and
+  apps-runtime have **no host ports**.
+- The dashboard joins the Agent internal network to reach `http://core:4000`,
+  `http://apps-runtime:4050` and PostgreSQL (`nopeus_business`), plus a separate
+  outbound-capable network for OAuth, Nightmail and model provider traffic.
+- The dashboard does **not** receive the Docker socket and has no data volume.
+  Its state lives in PostgreSQL so it can be rebuilt without data loss.
 - The host updater binds only to `127.0.0.1` and the detected Docker bridge
   gateway. The dashboard reaches it through `host.docker.internal`, mapped to
   that exact gateway in Compose.
@@ -137,20 +200,24 @@ Every product image is pinned by digest in `compose.agent.yaml`,
 
 | Component | Image |
 | --- | --- |
-| dashboard | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:2af2b000...` (`a01b50f4`) |
-| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:c0172028...` (`4a8c9b42`) |
-| sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:e2744f8e...` |
-| browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:c139e624...` |
-| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:8b8953bd...` |
-| media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:d03905e2...` |
-| desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:f49fdca1...` |
-| backup (profile) | `ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:678727bd...` |
+| dashboard (Business v2) | `ghcr.io/nopeus-ai/nopeus-business-v2@sha256:da22cf7a...` |
+| dashboard legacy (opt-in profile) | `ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9c080259...` |
+| Agent Core | `ghcr.io/nopeus-ai/nopeus-agent-core@sha256:f778d16e...` (`02d8a674`) |
+| sandbox | `ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:4e3cd7b6...` |
+| browser pool | `ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:af5f7da4...` |
+| channel gateway | `ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:8fdb5767...` |
+| media | `ghcr.io/nopeus-ai/nopeus-agent-media@sha256:9b18634f...` |
+| apps-runtime | `ghcr.io/nopeus-ai/nopeus-agent-apps-runtime@sha256:041233be...` |
+| desktop (profile) | `ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:3ffc1ac1...` |
+| backup (profile) | `ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:5a44edb6...` |
 | Caddy (TLS profile) | `caddy:2-alpine@sha256:003a9780...` |
 
 PostgreSQL and Caddy are also pinned by digest. The installer repairs an existing
 installation; it deliberately does **not** upgrade images on re-run. Use
 `nopeus update` for upgrades so a backup, compatibility check and health gate
-run first.
+run first. `nopeus update` also refreshes the managed Compose templates from the
+release manifest location, which is what moves a v1 installation onto the
+Business v2 container.
 
 ## Lifecycle commands
 
@@ -184,12 +251,17 @@ not write installation metadata.
 1. reads and validates the pinned release manifest;
 2. stops the stack and creates a consistent backup (PostgreSQL `pg_dump` plus
    every installation-owned volume, secrets, env and manifest);
-3. validates that every new image is digest-pinned;
-4. pulls the pinned images;
-5. updates the dashboard, waits for health and verifies dashboard-to-Core
+3. refreshes managed Compose templates from the release manifest location;
+4. creates PostgreSQL database `nopeus_business` if needed and writes the v2
+   `DATABASE_URL` / `BUSINESS_VAULT_SECRET` without rotating existing secrets;
+5. validates that every new image is digest-pinned;
+6. pulls the pinned images;
+7. imports v1 `business.sqlite3` into PostgreSQL when the legacy volume exists
+   and the v2 database has not been populated yet;
+8. updates the dashboard, waits for health and verifies dashboard-to-Core
    connectivity;
-6. updates Agent services, waits for health and checks the full required set;
-7. records the new release and backup.
+9. updates Agent services, waits for health and checks the full required set;
+10. records the new release and backup.
 
 On a failure before any container is recreated, the previous env files are
 restored. Once a container has used a new image, the command stops and reports
@@ -197,7 +269,7 @@ the failed step; run `nopeus rollback` to restore the previous image set. A
 database migration is **not** rolled back by image rollback. Restoring the
 matching backup is required for a schema downgrade.
 
-`backup` stops both projects so SQLite and workspace volumes are quiescent,
+`backup` stops both projects so PostgreSQL and workspace volumes are quiescent,
 runs a transactionally consistent PostgreSQL dump, archives every labelled
 volume, copies secrets/env/manifest and writes `backup.json` with SHA-256 hashes.
 It restarts the stack if it was running. Local backups are **not encrypted**;
@@ -234,7 +306,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.32-pilot",
+  "release": "2026.12.33-v2",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
@@ -242,15 +314,18 @@ Schema: `unified/release-manifest.example.json` (also the current
   },
   "sequence": ["dashboard", "agent"],
   "images": {
-    "dashboard": "ghcr.io/...@sha256:...",
+    "dashboard": "ghcr.io/.../nopeus-business-v2@sha256:...",
+    "dashboard_legacy": "ghcr.io/.../nopeus-business-dashboard@sha256:...",
     "agent_core": "ghcr.io/...@sha256:..."
   }
 }
 ```
 
 The CLI rejects tags instead of digests, unknown image keys and unknown schema
-versions. Updates are compatible only when `min_installer` is satisfied and
-`agent_api` matches the recorded installation API.
+versions. `dashboard_legacy` is optional: it is only needed for the opt-in
+legacy mail gateway and is never required to install Business v2. Updates are
+compatible only when `min_installer` is satisfied and `agent_api` matches the
+recorded installation API.
 
 Resolution order for `nopeus update --check` / `nopeus update`:
 
@@ -318,6 +393,7 @@ Individual:
 ```sh
 bash test/unified-manifest.test.sh
 bash test/unified-install.test.sh
+bash test/unified-business-v2.test.sh
 bash test/unified-uninstall.test.sh
 bash test/unified-updater.test.sh
 ```
@@ -325,13 +401,18 @@ bash test/unified-updater.test.sh
 Coverage:
 
 - manifest parsing, release comparison, compatibility rejection, digest
-  validation, unknown image rejection;
+  validation, unknown image rejection, optional `dashboard_legacy`;
 - guided setup is terminal-only, validates domains, writes the managed
   Caddyfile, and does not write state when it cannot prompt;
 - `update --check` makes no Docker calls and writes nothing;
 - installer dry-run, help, managed-vs-unrelated launcher refusal;
-- rendered Compose has no Agent host ports, one loopback dashboard port,
-  digest-pinned images, `no-new-privileges`, and no Docker socket;
+- rendered Business v2 Compose has the v2 image, no Python entrypoint, the
+  exact database/vault/agent/apps environment, loopback-only port,
+  `no-new-privileges`, dropped capabilities, pid/memory limits and a `wget`
+  health check; the legacy mail gateway is profile-only with no host ports;
+- v1 -> v2 upgrade writes `DATABASE_URL`, preserves `BUSINESS_VAULT_SECRET`,
+  bootstraps `nopeus_business`, runs `dist/migrate-sqlite.js` against the
+  read-only v1 volume and records the v2 images;
 - uninstall plan, confirmation refusal, keep-data behavior, exact purge phrase,
   idempotency, and non-removal of unrelated volumes;
 - updater auth, body allowlist, arbitrary-path rejection, 409 busy behavior,
@@ -339,9 +420,14 @@ Coverage:
 
 ## Production-ready in this slice
 
-- Two-project install with digest-pinned images and one loopback dashboard port.
-- Secret generation/reuse, mode `0600`, setup-code seeding into the dashboard
-  volume, and no secret printing except the setup code.
+- Two-project install with digest-pinned Business v2/Agent images and one
+  loopback dashboard port.
+- PostgreSQL-backed Business v2 on `nopeus_business`, generated/reused
+  `BUSINESS_VAULT_SECRET`, and no Python containers on a fresh install.
+- Idempotent v1 SQLite -> v2 PostgreSQL import from a read-only volume, before
+  the v2 dashboard is started.
+- Secret generation/reuse, mode `0600`, legacy setup-code seeding only when a
+  v1 volume exists, and no secret printing except the legacy setup code.
 - Private Agent network and dashboard Core access plus outbound egress.
 - `nopeus` launcher/alias safety and systemd host updater with narrow API.
 - Lifecycle `status`, `update --check`, `update`, `backup`, `uninstall`,

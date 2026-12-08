@@ -1,10 +1,12 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.32-pilot",
-  "released_at": "2026-12-08T11:36:00Z",
-  "channel": "pilot",
+  "release": "2026.12.33-v2",
+  "released_at": "2026-12-08T14:30:00Z",
+  "channel": "v2",
   "notes": [
+    "Business v2 is now the default dashboard: React 19 SPA + Fastify/Node 22 control plane backed by PostgreSQL (database nopeus_business). Fresh installs run zero Python containers; the v1 Python dashboard remains available only through the opt-in legacy-mail-gateway profile.",
+    "Zero-data-loss upgrade from Python v1: the installer bootstraps nopeus_business, preserves the v1 dashboard-data volume, and imports business.sqlite3 into PostgreSQL with the bundled node dist/migrate-sqlite.js idempotent migrator before Business v2 starts.",
     "Enterprise security hardening (Phases 0-3): fail-closed auth & webhooks, disabled-by-default stdio MCP, DNS-pinned SSRF guard, MCP tool-schema rug-pull pinning, Landlock sandbox isolation & secret-scrubbed child envs, v2 vault key rotation, SMTP STARTTLS, and closed app-connection BOLA.",
     "Layer 3 Native MCP Ingestion & nopeus-apps multi-app runtime: zero-code remote MCP discovery (OAuth 2.1/PKCE/DCR, cached tool catalog, rug-pull re-approval) plus bundled QuickBooks Online, Stripe, REST API, and curated Remote MCP directory.",
     "Enterprise IAM & Compliance: OIDC SSO (Entra/Okta/Google), RFC 6238 TOTP MFA + recovery codes, SCIM 2.0 Users & Groups provisioning, granular 4-role RBAC (admin/auditor/manager/member), tamper-evident hash-chained audit log, SIEM export (NDJSON/CEF/CSV), GDPR deletion/DSAR/retention, real-time SSE chat streaming, and ETag/gzip delivery.",
@@ -40,6 +42,8 @@
     "agent_api": "v1",
     "minimum_source_release": "2026.12.04-pilot",
     "notes": [
+      "Business v2 requires PostgreSQL database nopeus_business in the shared Agent cluster and a BUSINESS_VAULT_SECRET of at least 16 characters.",
+      "v1 SQLite data in the business_project dashboard-data volume is imported automatically on the first update to this release; the volume is never modified.",
       "Includes PostgreSQL migrations through 022_tamper_evident_audit_and_retention.sql.",
       "Adds the apps-runtime container (nopeus-agent-apps-runtime) alongside Core; legacy installations backfill automatically on update.",
       "Downgrades require a matching database backup; image rollback alone does not roll back schema migrations."
@@ -50,19 +54,21 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:a847bd0ded1effb9344319a5f5f1eeeb01dd6e246db0f2360636e8ecdce36f55",
-    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:385162e869f1c0b9a2a769baf9103c757605dad7bbfe82e99ecc8c722f601a27",
-    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:f3cd227a164c23b12f9dbb2e73ec4f70430912faf4962510f386610612253397",
-    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:24e68a3ad6e47808f16ed212571a3e16b8257c178167b1d687bc19ab9ce796ba",
-    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:f147964676471bac44335f189f7d7e6ee1e4078e087f32ef0ad9a03cdeea347a",
-    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:311bb04b7a8d696eaeaa10cebf5ad9302222a211185091e69cb5dedf25f48ecf",
-    "agent_apps_runtime": "ghcr.io/nopeus-ai/nopeus-agent-apps-runtime@sha256:c5a96d33fbeadacff5df629b93ca6276f0efe635ae59f5225ecbf67455d90640",
-    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d3f7d5a85e73c6e4b60fa357dfe3bf17c727d9b7e50a293f99e96f687875d9e4",
-    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:35b0b4efa5d3708abdaaa3adb746c0cdcd802cc45492001dc05cdc3b053df545"
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-v2@sha256:da22cf7a54b3c25984cbb862d97cc29bdc9f6568b53020df54271d387fa22b99",
+    "dashboard_legacy": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:9c080259bc40d1aec2df112a18bc8eab9e0db0a22b60059419470e50ea0ca73b",
+    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:f778d16e02469367f3e44a3af4d324da82c14c645071fdd8dcb4f85e6ac88b4f",
+    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:4e3cd7b66fb6b22e7560cbae958e1962e11f1b2fcbacf072dd4f847f1f8d574d",
+    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:af5f7da414eca5aa9a4a0f09c23766d55713e5ee0adb217ea2527708a6706ef5",
+    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:8fdb5767e2d117f271c1beb3928bb0f1af42417f06c797350d4cad8a784983ff",
+    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:9b18634f1ea70ac3ad680571a0ee982623742d571d7cd30385ed9e179b4e8cac",
+    "agent_apps_runtime": "ghcr.io/nopeus-ai/nopeus-agent-apps-runtime@sha256:041233be9b4770633a45e801e6dd82bae54dfadad54ef316a839512035c9cfbd",
+    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:3ffc1ac1aafd512867f7c6a319f703ac69fb8429a375b395fd649ce2e5891dbd",
+    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:5a44edb6873192ede8d6aab790037497e119173e139ed328646b84314b1df78e"
   },
   "tags": {
-    "dashboard": "fe01b9554b27fdac2d7806be3a6b2b04cf7f5adb",
-    "agent_core": "02d8a6744eafe618e5f92dd065ce748a3271a6bb"
+    "dashboard": "bf791fbba3a75a23e2c0af71653dd3b9c58b2cc3",
+    "dashboard_legacy": "bf791fbba3a75a23e2c0af71653dd3b9c58b2cc3",
+    "agent_core": "01b9a7d5486d6863f3c0c4aa9c30c99584b5836f"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
 }

@@ -143,7 +143,7 @@ for volume in nopeus-unified-test-agent_pg-data nopeus-unified-test-business_das
   grep -Fq "volume rm $volume" "$FAKE_DOCKER_LOG" || { echo "purge did not remove $volume" >&2; exit 1; }
 done
 if grep -Fq 'unrelated-volume' "$FAKE_DOCKER_LOG"; then echo 'purge touched an unrelated volume' >&2; exit 1; fi
-grep -Fq 'image rm ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:' "$FAKE_DOCKER_LOG"
+grep -Fq 'image rm ghcr.io/nopeus-ai/nopeus-business-v2@sha256:' "$FAKE_DOCKER_LOG"
 [[ ! -e "$root" ]] || { echo 'purge left the install root' >&2; exit 1; }
 [[ ! -e "$work/systemd-purge/nopeus-updater.service" ]] || { echo 'purge left the updater unit' >&2; exit 1; }
 grep -Fq 'services, data volumes, secrets, local backups, pinned images' "$work/purge.out"
