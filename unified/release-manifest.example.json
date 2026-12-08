@@ -1,10 +1,11 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.30-pilot",
-  "released_at": "2026-12-08T04:00:41Z",
+  "release": "2026.12.31-pilot",
+  "released_at": "2026-12-08T05:02:06Z",
   "channel": "pilot",
   "notes": [
+    "Return saved replies when polling completed PostgreSQL chat runs and recover replies already cached as blank.",
     "Dismiss all action items from Home or Needs you. Find dismissed items and their linked threads in Needs you → Dismissed. Pending approvals stay in the queue.",
     "Show WhatsApp connection state, linked number, and last message captured. Surface WhatsApp and email reconnect actions on the dashboard.",
     "Dismiss actions and tasks directly from Home, Needs you, or their linked thread. Approval requests are decided with Approve or Reject.",
@@ -45,8 +46,8 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:eac142b3e3b9748c69eaf38432ef99e95cb7b1431416aba0dfb958c9ace4d3a5",
-    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:5d34898e8af8ddb287c6bf968380a86c4309ee612c888bd2abf9f86657aecb72",
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:bab237ed3f0e6e7a28e29b4885197a6fe545bee2dd82098a852483e585f9c02d",
+    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:8497014cf406a27369f7694ee815aaac2fcb04c8e8253ab5bd2af8a855770671",
     "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:e2744f8eb32f3eaa084b0afaa6fbe3ca1be19f706738a219de2d47bdb11e0a01",
     "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:c139e62489123398ffed742fe4815420e78308a39ff0ae85adc84770cf44525e",
     "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:35dbcaa84603e63bed6ec8bcf0a0db2f5b93a9173f537cebcf4c13af8a2f7280",
@@ -55,8 +56,8 @@
     "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:678727bd905b13ea084e53e2b3270af6d34a85ac93ffd449c4a2851cd1f4feed"
   },
   "tags": {
-    "dashboard": "9def113ba10a1f5f23e145d0b48035d0173e90b6",
-    "agent_core": "c66480d1052f709267e1a69541bbd9cd6524eab0"
+    "dashboard": "b99211134f319e0c710f912de0c9f69bc9683b3f",
+    "agent_core": "e5616ae2eef8f886cc0b0b4bfbf32dc91402dea8"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
 }

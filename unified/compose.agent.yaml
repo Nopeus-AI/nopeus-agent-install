@@ -159,7 +159,7 @@ services:
       - internal
 
   core:
-    image: ${NOPEUS_IMAGE_CORE:-ghcr.io/nopeus-ai/nopeus-agent-core@sha256:5d34898e8af8ddb287c6bf968380a86c4309ee612c888bd2abf9f86657aecb72}
+    image: ${NOPEUS_IMAGE_CORE:-ghcr.io/nopeus-ai/nopeus-agent-core@sha256:8497014cf406a27369f7694ee815aaac2fcb04c8e8253ab5bd2af8a855770671}
     restart: unless-stopped
     init: true
     depends_on:

@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 
-RELEASE_ID="${NOPEUS_RELEASE_ID:-2026.12.30-pilot}"
+RELEASE_ID="${NOPEUS_RELEASE_ID:-2026.12.31-pilot}"
 [[ "$RELEASE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { printf 'Invalid NOPEUS_RELEASE_ID.\n' >&2; exit 2; }
 INSTALLER_VERSION="1.0.0"
 AGENT_API="v1"
@@ -13,10 +13,10 @@ DEFAULT_RELEASE_MANIFEST_URL='https://raw.githubusercontent.com/Nopeus-AI/nopeus
 DEFAULT_ASSET_BASE='https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main'
 
 # Digest-pinned images. Tags are kept only as operator-visible release labels.
-DASHBOARD_IMAGE='ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:eac142b3e3b9748c69eaf38432ef99e95cb7b1431416aba0dfb958c9ace4d3a5'
-DASHBOARD_TAG='9def113ba10a1f5f23e145d0b48035d0173e90b6'
-CORE_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-core@sha256:5d34898e8af8ddb287c6bf968380a86c4309ee612c888bd2abf9f86657aecb72'
-CORE_TAG='c66480d1052f709267e1a69541bbd9cd6524eab0'
+DASHBOARD_IMAGE='ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:bab237ed3f0e6e7a28e29b4885197a6fe545bee2dd82098a852483e585f9c02d'
+DASHBOARD_TAG='b99211134f319e0c710f912de0c9f69bc9683b3f'
+CORE_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-core@sha256:8497014cf406a27369f7694ee815aaac2fcb04c8e8253ab5bd2af8a855770671'
+CORE_TAG='e5616ae2eef8f886cc0b0b4bfbf32dc91402dea8'
 SANDBOX_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:e2744f8eb32f3eaa084b0afaa6fbe3ca1be19f706738a219de2d47bdb11e0a01'
 BROWSER_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:c139e62489123398ffed742fe4815420e78308a39ff0ae85adc84770cf44525e'
 GATEWAY_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:35dbcaa84603e63bed6ec8bcf0a0db2f5b93a9173f537cebcf4c13af8a2f7280'
