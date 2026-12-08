@@ -149,7 +149,7 @@ CHANNEL_AUTH_TOKEN=ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 CHANNEL_AUTH_URL=http://dashboard:8080/api/internal/channel-authorize
 EOF
   cat >"$envdir/business.env" <<'EOF'
-NOPEUS_IMAGE_DASHBOARD=ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:bab237ed3f0e6e7a28e29b4885197a6fe545bee2dd82098a852483e585f9c02d
+NOPEUS_IMAGE_DASHBOARD=ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:a847bd0ded1effb9344319a5f5f1eeeb01dd6e246db0f2360636e8ecdce36f55
 NOPEUS_AGENT_NETWORK=nopeus-agent-v1_internal
 BUSINESS_AGENT_URL=http://core:4000
 BUSINESS_AGENT_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -171,10 +171,29 @@ business = json.load(open(sys.argv[2]))
 for name, service in agent['services'].items():
     assert not service.get('ports'), f'Agent service {name} publishes a host port'
     assert '@sha256:' in service['image'], f'Agent service {name} is not digest-pinned'
-for name in ('postgres', 'sandbox', 'browser-pool', 'channel-gateway', 'media', 'core'):
+for name in ('postgres', 'sandbox', 'browser-pool', 'channel-gateway', 'media', 'apps-runtime', 'core'):
     assert name in agent['services'], name
     assert any(opt == 'no-new-privileges:true' for opt in agent['services'][name].get('security_opt', [])), name
+apps = agent['services']['apps-runtime']
+assert apps['environment']['APPS_RUNTIME_PORT'] == '4050', apps['environment']
+assert apps['environment']['APPS_RUNTIME_TOKEN'] == agent['services']['core']['environment']['NOPEUS_AGENT_TOKEN'], apps['environment']
+assert apps.get('pids_limit') == 128, apps.get('pids_limit')
+assert int(apps.get('mem_limit')) == 512 * 1024 * 1024, apps.get('mem_limit')
+assert set(apps['networks']) >= {'internal', 'egress'}, apps['networks']
+assert apps.get('init') is True, apps.get('init')
+assert apps.get('restart') == 'unless-stopped', apps.get('restart')
+sandbox = agent['services']['sandbox']
+assert sandbox['environment']['SANDBOX_EXEC_LANDLOCK'] == '1', sandbox['environment']
+assert sandbox.get('pids_limit') == 256, sandbox.get('pids_limit')
+assert int(sandbox.get('mem_limit')) == 2 * 1024 * 1024 * 1024, sandbox.get('mem_limit')
+core_env = agent['services']['core']['environment']
+assert core_env['APPS_RUNTIME_URL'] == 'http://apps-runtime:4050', core_env
+assert core_env['APPS_RUNTIME_TOKEN'] == agent['services']['apps-runtime']['environment']['APPS_RUNTIME_TOKEN'], core_env
+assert 'apps-runtime' in agent['services']['core']['depends_on'], agent['services']['core']['depends_on']
 dashboard = business['services']['dashboard']
+assert dashboard['environment']['APPS_RUNTIME_URL'] == 'http://apps-runtime:4050', dashboard['environment']
+assert dashboard['environment']['APPS_RUNTIME_TOKEN'] == dashboard['environment']['BUSINESS_AGENT_TOKEN'], dashboard['environment']
+assert dashboard['environment']['BUSINESS_TRUST_PROXY'] == '1', dashboard['environment']
 assert len(dashboard['ports']) == 1, dashboard['ports']
 assert dashboard['ports'][0]['host_ip'] == '127.0.0.1', dashboard['ports']
 assert set(dashboard['networks']) >= {'agent-internal', 'egress'}, dashboard['networks']

@@ -4,7 +4,7 @@
 # The only host port is the dashboard, bound to 127.0.0.1 by default.
 services:
   dashboard:
-    image: ${NOPEUS_IMAGE_DASHBOARD:-ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:bab237ed3f0e6e7a28e29b4885197a6fe545bee2dd82098a852483e585f9c02d}
+    image: ${NOPEUS_IMAGE_DASHBOARD:-ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:a847bd0ded1effb9344319a5f5f1eeeb01dd6e246db0f2360636e8ecdce36f55}
     restart: unless-stopped
     init: true
     command: ["sh", "/app/business/core-entrypoint.sh"]
@@ -16,6 +16,13 @@ services:
       BUSINESS_ENROLLMENT_FILE: /var/lib/nopeus-business/enrollment.key
       BUSINESS_AGENT_URL: ${BUSINESS_AGENT_URL:-http://core:4000}
       BUSINESS_AGENT_TOKEN: ${BUSINESS_AGENT_TOKEN:?Set BUSINESS_AGENT_TOKEN}
+      # Apps catalog reads reach the Layer 3 apps-runtime over the shared Agent
+      # internal network, using the same service token as Core.
+      APPS_RUNTIME_URL: ${APPS_RUNTIME_URL:-http://apps-runtime:4050}
+      APPS_RUNTIME_TOKEN: ${APPS_RUNTIME_TOKEN:-${BUSINESS_AGENT_TOKEN:?Set BUSINESS_AGENT_TOKEN}}
+      # Trust Caddy/Traefik forwarding headers so rate limiting sees the real
+      # client address instead of the proxy.
+      BUSINESS_TRUST_PROXY: "${BUSINESS_TRUST_PROXY:-1}"
       BUSINESS_PUBLIC_URL: ${BUSINESS_PUBLIC_URL:-}
       BUSINESS_CHANNEL_AUTH_TOKEN: ${BUSINESS_CHANNEL_AUTH_TOKEN:-}
       BUSINESS_UPDATER_URL: ${BUSINESS_UPDATER_URL:-}

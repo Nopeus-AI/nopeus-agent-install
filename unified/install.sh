@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 
-RELEASE_ID="${NOPEUS_RELEASE_ID:-2026.12.31-pilot}"
+RELEASE_ID="${NOPEUS_RELEASE_ID:-2026.12.32-pilot}"
 [[ "$RELEASE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { printf 'Invalid NOPEUS_RELEASE_ID.\n' >&2; exit 2; }
 INSTALLER_VERSION="1.0.0"
 AGENT_API="v1"
@@ -13,16 +13,17 @@ DEFAULT_RELEASE_MANIFEST_URL='https://raw.githubusercontent.com/Nopeus-AI/nopeus
 DEFAULT_ASSET_BASE='https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main'
 
 # Digest-pinned images. Tags are kept only as operator-visible release labels.
-DASHBOARD_IMAGE='ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:bab237ed3f0e6e7a28e29b4885197a6fe545bee2dd82098a852483e585f9c02d'
-DASHBOARD_TAG='b99211134f319e0c710f912de0c9f69bc9683b3f'
-CORE_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-core@sha256:8497014cf406a27369f7694ee815aaac2fcb04c8e8253ab5bd2af8a855770671'
-CORE_TAG='e5616ae2eef8f886cc0b0b4bfbf32dc91402dea8'
-SANDBOX_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:e2744f8eb32f3eaa084b0afaa6fbe3ca1be19f706738a219de2d47bdb11e0a01'
-BROWSER_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:c139e62489123398ffed742fe4815420e78308a39ff0ae85adc84770cf44525e'
-GATEWAY_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:35dbcaa84603e63bed6ec8bcf0a0db2f5b93a9173f537cebcf4c13af8a2f7280'
-MEDIA_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-media@sha256:d03905e2cdd4adfb3322004ce872bd565405abbb62763aed4210dda3a2928a9d'
-DESKTOP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:f49fdca1200a702e88cfcf1705371154d1e43b7f54144136916b154d40ecb398'
-BACKUP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:678727bd905b13ea084e53e2b3270af6d34a85ac93ffd449c4a2851cd1f4feed'
+DASHBOARD_IMAGE='ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:a847bd0ded1effb9344319a5f5f1eeeb01dd6e246db0f2360636e8ecdce36f55'
+DASHBOARD_TAG='fe01b9554b27fdac2d7806be3a6b2b04cf7f5adb'
+CORE_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-core@sha256:385162e869f1c0b9a2a769baf9103c757605dad7bbfe82e99ecc8c722f601a27'
+CORE_TAG='02d8a6744eafe618e5f92dd065ce748a3271a6bb'
+SANDBOX_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:f3cd227a164c23b12f9dbb2e73ec4f70430912faf4962510f386610612253397'
+BROWSER_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:24e68a3ad6e47808f16ed212571a3e16b8257c178167b1d687bc19ab9ce796ba'
+GATEWAY_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:f147964676471bac44335f189f7d7e6ee1e4078e087f32ef0ad9a03cdeea347a'
+MEDIA_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-media@sha256:311bb04b7a8d696eaeaa10cebf5ad9302222a211185091e69cb5dedf25f48ecf'
+APPS_RUNTIME_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-apps-runtime@sha256:c5a96d33fbeadacff5df629b93ca6276f0efe635ae59f5225ecbf67455d90640'
+DESKTOP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d3f7d5a85e73c6e4b60fa357dfe3bf17c727d9b7e50a293f99e96f687875d9e4'
+BACKUP_IMAGE='ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:35b0b4efa5d3708abdaaa3adb746c0cdcd802cc45492001dc05cdc3b053df545'
 POSTGRES_IMAGE='postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71'
 
 usage() {
@@ -298,6 +299,7 @@ sandbox_image_effective="$SANDBOX_IMAGE"
 browser_image_effective="$BROWSER_IMAGE"
 gateway_image_effective="$GATEWAY_IMAGE"
 media_image_effective="$MEDIA_IMAGE"
+apps_runtime_image_effective="$APPS_RUNTIME_IMAGE"
 desktop_image_effective="$DESKTOP_IMAGE"
 backup_image_effective="$BACKUP_IMAGE"
 
@@ -327,6 +329,7 @@ if [[ "$existing_install" == true || "$partial_install" == true ]]; then
   browser_image_effective="$(env_value "$install_root/agent/.env" NOPEUS_IMAGE_BROWSER_POOL)"
   gateway_image_effective="$(env_value "$install_root/agent/.env" NOPEUS_IMAGE_CHANNEL_GATEWAY)"
   media_image_effective="$(env_value "$install_root/agent/.env" NOPEUS_IMAGE_MEDIA)"
+  apps_runtime_image_effective="$(env_value "$install_root/agent/.env" NOPEUS_IMAGE_AGENT_APPS_RUNTIME)"
   desktop_image_effective="$(env_value "$install_root/agent/.env" NOPEUS_IMAGE_DESKTOP)"
   backup_image_effective="$(env_value "$install_root/agent/.env" NOPEUS_IMAGE_BACKUP)"
   if [[ "$existing_install" == true ]]; then
@@ -336,6 +339,7 @@ if [[ "$existing_install" == true || "$partial_install" == true ]]; then
     browser_image_effective="${browser_image_effective:-$(manifest_get images.agent_browser_pool)}"
     gateway_image_effective="${gateway_image_effective:-$(manifest_get images.agent_channel_gateway)}"
     media_image_effective="${media_image_effective:-$(manifest_get images.agent_media)}"
+    apps_runtime_image_effective="${apps_runtime_image_effective:-$(manifest_get images.agent_apps_runtime)}"
     desktop_image_effective="${desktop_image_effective:-$(manifest_get images.agent_desktop)}"
     backup_image_effective="${backup_image_effective:-$(manifest_get images.agent_backup)}"
   fi
@@ -345,6 +349,7 @@ if [[ "$existing_install" == true || "$partial_install" == true ]]; then
   browser_image_effective="${browser_image_effective:-$BROWSER_IMAGE}"
   gateway_image_effective="${gateway_image_effective:-$GATEWAY_IMAGE}"
   media_image_effective="${media_image_effective:-$MEDIA_IMAGE}"
+  apps_runtime_image_effective="${apps_runtime_image_effective:-$APPS_RUNTIME_IMAGE}"
   desktop_image_effective="${desktop_image_effective:-$DESKTOP_IMAGE}"
   backup_image_effective="${backup_image_effective:-$BACKUP_IMAGE}"
   release_effective="${release_effective:-$RELEASE_ID}"
@@ -355,6 +360,7 @@ if [[ "$existing_install" == true || "$partial_install" == true ]]; then
     "browser:$browser_image_effective" \
     "gateway:$gateway_image_effective" \
     "media:$media_image_effective" \
+    "apps-runtime:$apps_runtime_image_effective" \
     "desktop:$desktop_image_effective" \
     "backup:$backup_image_effective"; do
     validate_image_value "${pair#*:}" "${pair%%:*}"
@@ -746,6 +752,7 @@ merge_env "$install_root/agent/.env" \
   "NOPEUS_IMAGE_BROWSER_POOL=$browser_image_effective" \
   "NOPEUS_IMAGE_CHANNEL_GATEWAY=$gateway_image_effective" \
   "NOPEUS_IMAGE_MEDIA=$media_image_effective" \
+  "NOPEUS_IMAGE_AGENT_APPS_RUNTIME=$apps_runtime_image_effective" \
   "NOPEUS_IMAGE_DESKTOP=$desktop_image_effective" \
   "NOPEUS_IMAGE_BACKUP=$backup_image_effective" \
   "NOPEUS_AGENT_TOKEN=$agent_token" \
@@ -779,6 +786,7 @@ write_release_manifest() {
   REL_AGENT_BROWSER_POOL="$browser_image_effective" \
   REL_AGENT_CHANNEL_GATEWAY="$gateway_image_effective" \
   REL_AGENT_MEDIA="$media_image_effective" \
+  REL_AGENT_APPS_RUNTIME="$apps_runtime_image_effective" \
   REL_AGENT_DESKTOP="$desktop_image_effective" \
   REL_AGENT_BACKUP="$backup_image_effective" \
   REL_MANIFEST_URL="$release_manifest_url" \
@@ -794,6 +802,7 @@ keys = {
     'agent_browser_pool': 'REL_AGENT_BROWSER_POOL',
     'agent_channel_gateway': 'REL_AGENT_CHANNEL_GATEWAY',
     'agent_media': 'REL_AGENT_MEDIA',
+    'agent_apps_runtime': 'REL_AGENT_APPS_RUNTIME',
     'agent_desktop': 'REL_AGENT_DESKTOP',
     'agent_backup': 'REL_AGENT_BACKUP',
 }
@@ -976,6 +985,7 @@ write_manifest() {
   MANIFEST_BROWSER_IMAGE="$browser_image_effective" \
   MANIFEST_GATEWAY_IMAGE="$gateway_image_effective" \
   MANIFEST_MEDIA_IMAGE="$media_image_effective" \
+  MANIFEST_APPS_RUNTIME_IMAGE="$apps_runtime_image_effective" \
   MANIFEST_DESKTOP_IMAGE="$desktop_image_effective" \
   MANIFEST_BACKUP_IMAGE="$backup_image_effective" \
   MANIFEST_DASHBOARD_TAG="$DASHBOARD_TAG" \
@@ -1056,6 +1066,7 @@ data = {
         'agent_browser_pool': env('MANIFEST_BROWSER_IMAGE'),
         'agent_channel_gateway': env('MANIFEST_GATEWAY_IMAGE'),
         'agent_media': env('MANIFEST_MEDIA_IMAGE'),
+        'agent_apps_runtime': env('MANIFEST_APPS_RUNTIME_IMAGE'),
         'agent_desktop': env('MANIFEST_DESKTOP_IMAGE'),
         'agent_backup': env('MANIFEST_BACKUP_IMAGE'),
     },
@@ -1247,7 +1258,7 @@ printf '  nopeus update\n'
 printf '  nopeus backup [path]\n'
 printf '  nopeus uninstall [--purge]\n'
 printf '\nOnly the dashboard has a host port, and it is bound to %s by default.\n' "$bind_address"
-printf 'Agent Core, PostgreSQL, sandbox, browser, channel gateway and media have no host ports.\n'
+printf 'Agent Core, PostgreSQL, sandbox, browser, channel gateway, media and apps-runtime have no host ports.\n'
 if [[ ":$PATH:" != *":$bin_dir:"* ]]; then
   printf '\nAdd the launcher to PATH in this shell:\n  export PATH="%s:$PATH"\n' "$bin_dir"
 fi

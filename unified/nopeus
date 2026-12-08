@@ -49,6 +49,7 @@ IMAGE_ENV = {
     "agent_browser_pool": "NOPEUS_IMAGE_BROWSER_POOL",
     "agent_channel_gateway": "NOPEUS_IMAGE_CHANNEL_GATEWAY",
     "agent_media": "NOPEUS_IMAGE_MEDIA",
+    "agent_apps_runtime": "NOPEUS_IMAGE_AGENT_APPS_RUNTIME",
     "agent_desktop": "NOPEUS_IMAGE_DESKTOP",
     "agent_backup": "NOPEUS_IMAGE_BACKUP",
 }
@@ -59,13 +60,19 @@ REQUIRED_IMAGE_KEYS = (
     "agent_browser_pool",
     "agent_channel_gateway",
     "agent_media",
+    "agent_apps_runtime",
 )
+# Images added after the first unified release may be absent from an older
+# installation.json. `nopeus update` fills them from the release manifest, so
+# loading tolerates their absence while still rejecting invalid references.
+OPTIONAL_INSTALL_IMAGE_KEYS = ("agent_apps_runtime",)
 REQUIRED_AGENT_SERVICES = (
     "postgres",
     "sandbox",
     "browser-pool",
     "channel-gateway",
     "media",
+    "apps-runtime",
     "core",
 )
 REQUIRED_BUSINESS_SERVICES = ("dashboard",)
@@ -213,6 +220,8 @@ def load_installation(root: Path) -> dict:
     if not isinstance(images, dict):
         raise NopeusError("Installation manifest is missing images")
     for key in REQUIRED_IMAGE_KEYS:
+        if key in OPTIONAL_INSTALL_IMAGE_KEYS and key not in images:
+            continue
         validate_digest_ref(images.get(key), f"installation image {key}")
     return data
 
@@ -501,6 +510,7 @@ def collect_status(root: Path, inst: dict) -> dict:
     connectors = [
         next((item for item in services if item["service"] == "channel-gateway"), None),
         next((item for item in services if item["service"] == "media"), None),
+        next((item for item in services if item["service"] == "apps-runtime"), None),
     ]
     return {
         "ok": ok,
@@ -546,7 +556,7 @@ def print_status(status: dict) -> None:
             print(f"Error: {error}", file=sys.stderr)
     print()
     print(
-        "Connectors: host channel-gateway and media service health only. "
+        "Connectors: host channel-gateway, media and apps-runtime service health only. "
         "Per-employee app connections are checked in the dashboard."
     )
 
@@ -2381,6 +2391,8 @@ def command_rollback(args, root: Path) -> int:
     if not isinstance(images, dict):
         raise NopeusError("No previous image set is recorded; rollback is unavailable.")
     for key in REQUIRED_IMAGE_KEYS:
+        if key in OPTIONAL_INSTALL_IMAGE_KEYS and key not in images:
+            continue
         validate_digest_ref(images.get(key), f"previous image {key}")
     if not args.yes:
         if not sys.stdin.isatty():

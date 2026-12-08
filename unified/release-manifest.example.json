@@ -1,18 +1,21 @@
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.31-pilot",
-  "released_at": "2026-12-08T05:02:06Z",
+  "release": "2026.12.32-pilot",
+  "released_at": "2026-12-08T11:36:00Z",
   "channel": "pilot",
   "notes": [
+    "Enterprise security hardening (Phases 0-3): fail-closed auth & webhooks, disabled-by-default stdio MCP, DNS-pinned SSRF guard, MCP tool-schema rug-pull pinning, Landlock sandbox isolation & secret-scrubbed child envs, v2 vault key rotation, SMTP STARTTLS, and closed app-connection BOLA.",
+    "Layer 3 Native MCP Ingestion & nopeus-apps multi-app runtime: zero-code remote MCP discovery (OAuth 2.1/PKCE/DCR, cached tool catalog, rug-pull re-approval) plus bundled QuickBooks Online, Stripe, REST API, and curated Remote MCP directory.",
+    "Enterprise IAM & Compliance: OIDC SSO (Entra/Okta/Google), RFC 6238 TOTP MFA + recovery codes, SCIM 2.0 Users & Groups provisioning, granular 4-role RBAC (admin/auditor/manager/member), tamper-evident hash-chained audit log, SIEM export (NDJSON/CEF/CSV), GDPR deletion/DSAR/retention, real-time SSE chat streaming, and ETag/gzip delivery.",
     "Return saved replies when polling completed PostgreSQL chat runs and recover replies already cached as blank.",
-    "Dismiss all action items from Home or Needs you. Find dismissed items and their linked threads in Needs you → Dismissed. Pending approvals stay in the queue.",
+    "Dismiss all action items from Home or Needs you. Find dismissed items and their linked threads in Needs you \u2192 Dismissed. Pending approvals stay in the queue.",
     "Show WhatsApp connection state, linked number, and last message captured. Surface WhatsApp and email reconnect actions on the dashboard.",
     "Dismiss actions and tasks directly from Home, Needs you, or their linked thread. Approval requests are decided with Approve or Reject.",
     "Acknowledge chat as soon as Core records the run. The server continues working after the tab closes.",
     "Send a steering message while the agent is working. The agent applies it at its next model step.",
     "Keep the selected open or closed Activity state as new agent steps arrive.",
-    "Add Settings → Permissions with optional workspace-wide or category-based automatic approvals.",
+    "Add Settings \u2192 Permissions with optional workspace-wide or category-based automatic approvals.",
     "Remove the stats strip from Home. Default OpenCode to DeepSeek Flash and ChatGPT to Luna.",
     "Live provider model discovery without the 30-model cap: Core refreshes OpenCode Go, OpenCode Zen, OpenRouter, and connected API providers live (filtering out deprecated/non-chat models like hungerg-free and hy4-flash-free while adding live models like step-5, glm-5.4, minimax-m4, and subq-savant-1.4-free with exact API adapters).",
     "Rich model switching UX across Home and chat: expose a synced model picker on Home Hero and conversation composers with local persistence, session model hydration, provider account labels, Free/Vision/Reasoning/context-window badges, Auto fallback on deprecated models, and explicit unavailable-model diagnostics.",
@@ -37,7 +40,8 @@
     "agent_api": "v1",
     "minimum_source_release": "2026.12.04-pilot",
     "notes": [
-      "Includes PostgreSQL migrations through 019_ingestion_categories_and_continuity.sql.",
+      "Includes PostgreSQL migrations through 022_tamper_evident_audit_and_retention.sql.",
+      "Adds the apps-runtime container (nopeus-agent-apps-runtime) alongside Core; legacy installations backfill automatically on update.",
       "Downgrades require a matching database backup; image rollback alone does not roll back schema migrations."
     ]
   },
@@ -46,18 +50,19 @@
     "agent"
   ],
   "images": {
-    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:bab237ed3f0e6e7a28e29b4885197a6fe545bee2dd82098a852483e585f9c02d",
-    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:8497014cf406a27369f7694ee815aaac2fcb04c8e8253ab5bd2af8a855770671",
-    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:e2744f8eb32f3eaa084b0afaa6fbe3ca1be19f706738a219de2d47bdb11e0a01",
-    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:c139e62489123398ffed742fe4815420e78308a39ff0ae85adc84770cf44525e",
-    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:35dbcaa84603e63bed6ec8bcf0a0db2f5b93a9173f537cebcf4c13af8a2f7280",
-    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:d03905e2cdd4adfb3322004ce872bd565405abbb62763aed4210dda3a2928a9d",
-    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:f49fdca1200a702e88cfcf1705371154d1e43b7f54144136916b154d40ecb398",
-    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:678727bd905b13ea084e53e2b3270af6d34a85ac93ffd449c4a2851cd1f4feed"
+    "dashboard": "ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:a847bd0ded1effb9344319a5f5f1eeeb01dd6e246db0f2360636e8ecdce36f55",
+    "agent_core": "ghcr.io/nopeus-ai/nopeus-agent-core@sha256:385162e869f1c0b9a2a769baf9103c757605dad7bbfe82e99ecc8c722f601a27",
+    "agent_sandbox": "ghcr.io/nopeus-ai/nopeus-agent-sandbox@sha256:f3cd227a164c23b12f9dbb2e73ec4f70430912faf4962510f386610612253397",
+    "agent_browser_pool": "ghcr.io/nopeus-ai/nopeus-agent-browser-pool@sha256:24e68a3ad6e47808f16ed212571a3e16b8257c178167b1d687bc19ab9ce796ba",
+    "agent_channel_gateway": "ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:f147964676471bac44335f189f7d7e6ee1e4078e087f32ef0ad9a03cdeea347a",
+    "agent_media": "ghcr.io/nopeus-ai/nopeus-agent-media@sha256:311bb04b7a8d696eaeaa10cebf5ad9302222a211185091e69cb5dedf25f48ecf",
+    "agent_apps_runtime": "ghcr.io/nopeus-ai/nopeus-agent-apps-runtime@sha256:c5a96d33fbeadacff5df629b93ca6276f0efe635ae59f5225ecbf67455d90640",
+    "agent_desktop": "ghcr.io/nopeus-ai/nopeus-agent-desktop@sha256:d3f7d5a85e73c6e4b60fa357dfe3bf17c727d9b7e50a293f99e96f687875d9e4",
+    "agent_backup": "ghcr.io/nopeus-ai/nopeus-agent-backup@sha256:35b0b4efa5d3708abdaaa3adb746c0cdcd802cc45492001dc05cdc3b053df545"
   },
   "tags": {
-    "dashboard": "b99211134f319e0c710f912de0c9f69bc9683b3f",
-    "agent_core": "e5616ae2eef8f886cc0b0b4bfbf32dc91402dea8"
+    "dashboard": "fe01b9554b27fdac2d7806be3a6b2b04cf7f5adb",
+    "agent_core": "02d8a6744eafe618e5f92dd065ce748a3271a6bb"
   },
   "manifest_url": "https://raw.githubusercontent.com/Nopeus-AI/nopeus-agent-install/main/unified/release-manifest.json"
 }

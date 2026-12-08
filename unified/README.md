@@ -234,7 +234,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.31-pilot",
+  "release": "2026.12.32-pilot",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
