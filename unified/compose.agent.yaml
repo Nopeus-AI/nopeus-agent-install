@@ -69,7 +69,7 @@ services:
       - egress
 
   channel-gateway:
-    image: ${NOPEUS_IMAGE_CHANNEL_GATEWAY:-ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:8b8953bd10630c90d3f0199e4fc62ba399b2920f77131ab74099a322d6c66fd8}
+    image: ${NOPEUS_IMAGE_CHANNEL_GATEWAY:-ghcr.io/nopeus-ai/nopeus-agent-channel-gateway@sha256:35dbcaa84603e63bed6ec8bcf0a0db2f5b93a9173f537cebcf4c13af8a2f7280}
     restart: unless-stopped
     init: true
     environment:
@@ -159,7 +159,7 @@ services:
       - internal
 
   core:
-    image: ${NOPEUS_IMAGE_CORE:-ghcr.io/nopeus-ai/nopeus-agent-core@sha256:f492c20e0c98d132dbe9341f0bc5b708fffa49487ace7eb9787e4b3233533743}
+    image: ${NOPEUS_IMAGE_CORE:-ghcr.io/nopeus-ai/nopeus-agent-core@sha256:5d34898e8af8ddb287c6bf968380a86c4309ee612c888bd2abf9f86657aecb72}
     restart: unless-stopped
     init: true
     depends_on:
