@@ -149,7 +149,7 @@ CHANNEL_AUTH_TOKEN=ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 CHANNEL_AUTH_URL=http://dashboard:8080/api/internal/channel-authorize
 EOF
   cat >"$envdir/business.env" <<'EOF'
-NOPEUS_IMAGE_DASHBOARD=ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:3ad12ef5baded5b5623575f32fdf05dd58b003557fc69c94f0506f63a3ec2f3a
+NOPEUS_IMAGE_DASHBOARD=ghcr.io/nopeus-ai/nopeus-business-dashboard@sha256:8fd5497d37775035f17167d150865507004fed7ff756129fdf792ecc6c6e237a
 NOPEUS_AGENT_NETWORK=nopeus-agent-v1_internal
 BUSINESS_AGENT_URL=http://core:4000
 BUSINESS_AGENT_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
