@@ -85,6 +85,7 @@ services:
       # against Business identities. Both services share the Agent internal network.
       CHANNEL_AUTH_TOKEN: ${CHANNEL_AUTH_TOKEN:-}
       CHANNEL_AUTH_URL: ${CHANNEL_AUTH_URL:-}
+      CHANNEL_PUBLIC_URL: ${CHANNEL_PUBLIC_URL:-}
       WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-nopeus-wa-verify}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

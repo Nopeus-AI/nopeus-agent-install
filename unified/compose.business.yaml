@@ -40,6 +40,11 @@ services:
       # /webhooks/channels/:platform/:workspace_slug and are forwarded to the
       # Agent channel gateway without exposing another host port.
       BUSINESS_CHANNEL_GATEWAY_URL: ${BUSINESS_CHANNEL_GATEWAY_URL:-http://channel-gateway:4003}
+      # Stateless Global WhatsApp Relay for 1:1 assistant DMs out of the box when
+      # an organization has not linked its own Company WhatsApp number.
+      NOPEUS_WA_RELAY_URL: ${NOPEUS_WA_RELAY_URL:-https://telemetry.nopeus.xyz}
+      NOPEUS_WA_GLOBAL_NUMBER: ${NOPEUS_WA_GLOBAL_NUMBER:-}
+      NOPEUS_WA_DEPLOYMENT_CODE: ${NOPEUS_WA_DEPLOYMENT_CODE:-}
       # Transactional mail: Nightmail API or SMTP. Empty values disable the
       # corresponding transport; no secret is baked into the image or Compose.
       NIGHTMAIL_API_KEY: ${NIGHTMAIL_API_KEY:-}

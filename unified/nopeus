@@ -1633,6 +1633,28 @@ def set_public_url(root: Path, inst: dict, public_url: str) -> None:
             "BUSINESS_COOKIE_SECURE": "1" if public_url.startswith("https://") else "0",
         },
     )
+    if inst.get("agent", {}).get("env"):
+        write_env_merge(
+            Path(inst["agent"]["env"]),
+            {
+                "CHANNEL_PUBLIC_URL": public_url,
+            },
+        )
+        run(
+            compose_command(
+                inst,
+                "agent",
+                "up",
+                "-d",
+                "--wait",
+                "--wait-timeout",
+                "180",
+                "--no-build",
+                "--force-recreate",
+                "channel-gateway",
+            ),
+            timeout=240,
+        )
     result = run(
         compose_command(
             inst,

@@ -788,7 +788,8 @@ merge_env "$install_root/agent/.env" \
   "POSTGRES_DB=nopeus_agent" \
   "POSTGRES_USER=nopeus" \
   "CHANNEL_AUTH_TOKEN=$channel_token" \
-  "CHANNEL_AUTH_URL=http://dashboard:8080/api/internal/channel-authorize"
+  "CHANNEL_AUTH_URL=http://dashboard:8080/api/internal/channel-authorize" \
+  "CHANNEL_PUBLIC_URL=$public_url"
 
 merge_env "$install_root/business/.env" \
   "NOPEUS_IMAGE_DASHBOARD=$dashboard_image_effective" \
@@ -807,6 +808,7 @@ merge_env "$install_root/business/.env" \
   "BUSINESS_UPDATER_URL=$updater_url" \
   "BUSINESS_UPDATER_TOKEN=$updater_token_value" \
   "BUSINESS_MAIL_GATEWAY_URL=" \
+  "NOPEUS_WA_RELAY_URL=${NOPEUS_WA_RELAY_URL:-https://telemetry.nopeus.xyz}" \
   "NOPEUS_UPDATER_HOST=host-gateway"
 
 write_release_manifest() {
