@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 
-RELEASE_ID="${NOPEUS_RELEASE_ID:-2026.12.35-v2}"
+RELEASE_ID="${NOPEUS_RELEASE_ID:-2026.12.36-v2}"
 [[ "$RELEASE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { printf 'Invalid NOPEUS_RELEASE_ID.\n' >&2; exit 2; }
 INSTALLER_VERSION="1.0.0"
 AGENT_API="v1"

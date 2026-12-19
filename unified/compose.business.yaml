@@ -45,6 +45,8 @@ services:
       NOPEUS_WA_RELAY_URL: ${NOPEUS_WA_RELAY_URL:-https://telemetry.nopeus.xyz}
       NOPEUS_WA_GLOBAL_NUMBER: ${NOPEUS_WA_GLOBAL_NUMBER:-}
       NOPEUS_WA_DEPLOYMENT_CODE: ${NOPEUS_WA_DEPLOYMENT_CODE:-}
+      # Shared @NopeusSetupBot onboarding service for one-click Telegram bot creation
+      TELEGRAM_ONBOARDING_URL: ${TELEGRAM_ONBOARDING_URL:-https://setup.nopeus.xyz}
       # Transactional mail: Nightmail API or SMTP. Empty values disable the
       # corresponding transport; no secret is baked into the image or Compose.
       NIGHTMAIL_API_KEY: ${NIGHTMAIL_API_KEY:-}
