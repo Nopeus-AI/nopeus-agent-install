@@ -372,7 +372,7 @@ Schema: `unified/release-manifest.example.json` (also the current
 {
   "schema": "nopeus.release-manifest/v1",
   "schema_version": 1,
-  "release": "2026.12.34-v2",
+  "release": "2026.12.35-v2",
   "compatibility": {
     "min_installer": "1.0.0",
     "agent_api": "v1",
